@@ -128,7 +128,7 @@ private fun Agreement(agreed: Boolean, onChange: (Boolean) -> Unit) {
     }
 }
 
-/** Conta nova: a idade, quando o servidor sabe lê-la de um documento, e depois o perfil. */
+/** Conta nova: a idade, que pode ficar para depois até o prazo, e o perfil. */
 @Composable
 fun SignUpScreen(accounts: Accounts) {
     val guardianship = remember { accounts.guardianship() } ?: return
@@ -144,7 +144,7 @@ fun SignUpScreen(accounts: Accounts) {
             PhupButton("Tentar de novo", enabled = true, busy = request.busy, onClick = load)
             TextButton(accounts::logout, Modifier.align(Alignment.CenterHorizontally)) { Text("Entrar com outro e-mail") }
         }
-        current.needsDocument && !later -> EntryPage("Confirme a sua idade", AGE_REASON) {
+        current.needsDocument && !later -> EntryPage("Confirme a sua idade", listOfNotNull(AGE_REASON, current.deadlineNote()).joinToString(" ")) {
             DocumentForm(guardianship, onLater = { later = true }, onDone = {})
             TextButton(
                 {

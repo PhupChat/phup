@@ -71,6 +71,29 @@ class GuardianshipTest {
     }
 
     @Test
+    fun `o prazo aparece e trava so depois de acabar`() = runTest {
+        val api = FakeGuardianApi(GuardianStatusDto(documents = true, verifyIn = 72 * 3_600))
+        val guardianship = Guardianship(api)
+        val state = guardianship.refresh()
+        val due = state.dueAt!!
+        val hour = 3_600_000L
+        assertFalse(state.late)
+        assertEquals("Faltam 72 horas", state.timeLeft(due - 72 * hour))
+        assertEquals("Faltam 2 horas", state.timeLeft(due - hour - 60_000))
+        assertEquals("Falta menos de 1 hora", state.timeLeft(due - 60_000))
+        assertEquals("Faltam 30 dias", state.timeLeft(due - 30 * 24 * hour))
+
+        api.status = api.status.copy(verifyIn = -5)
+        assertTrue(guardianship.refresh().late)
+        assertEquals(null, guardianship.state.value!!.timeLeft(due))
+        guardianship.sendDocument(byteArrayOf(1), null)
+        assertFalse(guardianship.state.value!!.late)
+
+        // Sem a leitura de documentos, não há prazo nem trava.
+        assertFalse(GuardianState(GuardianStatusDto(verifyIn = -5)).late)
+    }
+
+    @Test
     fun `decidir atualiza os pedidos`() = runTest {
         val guardianship = Guardianship(FakeGuardianApi(GuardianStatusDto(verified = true, adult = true)))
         val before = guardianship.refresh()

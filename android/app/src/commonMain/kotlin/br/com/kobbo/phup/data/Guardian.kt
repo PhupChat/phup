@@ -16,6 +16,8 @@ data class GuardianStatusDto(
     /** Sem guardião, esta conta não conversa. */
     val required: Boolean = false,
     val guardian: UserDto? = null,
+    /** Segundos até o prazo para confirmar a idade; negativo se passou. */
+    val verifyIn: Long? = null,
     /** O servidor consegue ler documentos agora. */
     val documents: Boolean = false,
 )
@@ -57,11 +59,30 @@ data class GuardianState(
     val wards: List<WardDto> = emptyList(),
     /** Muda a cada busca, para as telas abertas se atualizarem. */
     val version: Long = 0,
+    /** Quando acaba o prazo para confirmar a idade, no relógio deste aparelho. */
+    val dueAt: Long? = null,
 ) {
     val pending get() = wards.sumOf { it.pending }
 
     /** Falta mostrar um documento, e o servidor consegue lê-lo. */
     val needsDocument get() = status.documents && !status.verified
+
+    /** O prazo acabou: a pessoa ainda lê, mas não conversa até confirmar a idade. */
+    val late get() = needsDocument && status.verifyIn != null && status.verifyIn <= 0
+
+    /** Quanto falta, em um texto pronto. `null` sem prazo ou depois dele. */
+    fun timeLeft(now: Long): String? {
+        val minutes = ((dueAt ?: return null) - now) / 60_000
+        val hours = (minutes + 59) / 60
+        val days = (hours + 23) / 24
+        return when {
+            !needsDocument || late || minutes < 0 -> null
+            hours > 72 -> "Faltam $days dias"
+            hours > 1 -> "Faltam $hours horas"
+            else -> "Falta menos de 1 hora"
+        }
+    }
+
     val needsGuardian get() = status.required && status.guardian == null
 
     /** Enquanto o servidor não oferece a leitura de documentos, nada disso aparece no app. */
@@ -70,6 +91,7 @@ data class GuardianState(
     /** Uma linha para a lista de ajustes. */
     val summary
         get() = when {
+            late -> "Prazo encerrado"
             needsDocument -> "Confirmar idade"
             needsGuardian -> "Falta vincular"
             pending == 1 -> "1 pedido"
@@ -94,7 +116,7 @@ class Guardianship(private val api: GuardianApi) {
             GuardianStatusDto() // servidor de antes do guardião
         }
         val wards = if (status.adult) api.wards() else emptyList()
-        GuardianState(status, wards, (_state.value?.version ?: 0) + 1).also { _state.value = it }
+        GuardianState(status, wards, (_state.value?.version ?: 0) + 1, status.verifyIn?.let { nowMillis() + it * 1_000 }).also { _state.value = it }
     }
 
     suspend fun sendDocument(front: ByteArray, back: ByteArray?) {

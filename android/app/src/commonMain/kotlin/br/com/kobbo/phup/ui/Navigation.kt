@@ -12,6 +12,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.savedstate.read
 import br.com.kobbo.phup.call.OngoingCall
 import br.com.kobbo.phup.data.ChatRepository
+import br.com.kobbo.phup.data.nowMillis
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
@@ -37,8 +39,14 @@ fun PhupNavigation(
     val nav = rememberNavController()
     val openChat = { id: String -> nav.navigate("chat/$id") { launchSingleTop = true } }
     val openAlerts = { id: String -> nav.navigate("alerts/$id") { launchSingleTop = true } }
+    val guardian = repository.guardianship?.state?.collectAsStateWithLifecycle()?.value
+    val openAge = { nav.navigate("age") { launchSingleTop = true } }
     val openCall = { id: String, video: Boolean ->
-        if (repository.demo) nav.navigate("call/$id") { launchSingleTop = true } else onCall(id, video)
+        when {
+            repository.demo -> nav.navigate("call/$id") { launchSingleTop = true }
+            guardian?.late == true -> openAge()
+            else -> onCall(id, video)
+        }
     }
 
     val scheme by settings.scheme.collectAsStateWithLifecycle()
@@ -54,6 +62,7 @@ fun PhupNavigation(
                 onAppearance = { nav.navigate("appearance") { launchSingleTop = true } },
                 onBackup = { nav.navigate("backup") { launchSingleTop = true } },
                 onGuardian = { nav.navigate("guardian") { launchSingleTop = true } },
+                onAge = openAge,
                 onPrivacy = { nav.navigate("privacy") { launchSingleTop = true } },
                 onNewGroup = { nav.navigate("group/new") { launchSingleTop = true } },
                 onMyCode = { nav.navigate("code") { launchSingleTop = true } },
@@ -88,7 +97,7 @@ fun PhupNavigation(
             composable("guardian") {
                 GuardianScreen(
                     guardianship, nav::popBackStack,
-                    onAge = { nav.navigate("age") { launchSingleTop = true } },
+                    onAge = openAge,
                     onWard = { nav.navigate("ward/$it") { launchSingleTop = true } },
                 )
             }
@@ -104,6 +113,7 @@ fun PhupNavigation(
                 repository, id, nav::popBackStack, openCall,
                 onMap = { nav.navigate("map/$id/$it") { launchSingleTop = true } },
                 ongoing = ongoing,
+                onAge = openAge,
             ) {
                 val group = repository.chats.value.any { it.contact.id == id && it.contact.isGroup }
                 nav.navigate(if (group) "group/$id" else "contact/$id") { launchSingleTop = true }
@@ -167,10 +177,19 @@ fun PhupNavigation(
     }
 
     // Quem precisa de um guardião não conversa sem ele: a tela que resolve isso abre sozinha.
-    val guardian = repository.guardianship?.state?.collectAsStateWithLifecycle()?.value
     LaunchedEffect(guardian?.needsGuardian) {
         if (guardian?.needsGuardian == true) nav.navigate("guardian") { launchSingleTop = true }
     }
+
+    // O prazo da idade pode acabar com o app aberto.
+    val checking = rememberRequest()
+    LaunchedEffect(guardian?.dueAt) {
+        val due = guardian?.dueAt ?: return@LaunchedEffect
+        if (guardian.late) return@LaunchedEffect
+        delay((due - nowMillis()).coerceAtLeast(0) + 1_000)
+        checking.run { repository.guardianship?.refresh() }
+    }
+    LaunchedEffect(guardian?.late) { if (guardian?.late == true) openAge() }
 
     val person by requestedPerson.collectAsStateWithLifecycle()
     person?.takeIf { !repository.demo }?.let { username ->

@@ -10,7 +10,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{
-    App,
+    App, age,
     auth::Session,
     error::{Error, Result},
     files, guardian,
@@ -188,6 +188,7 @@ pub async fn create(
     if peer == session.user_id {
         return Err(Error::invalid("user_is_you", "Esse usuário é você."));
     }
+    age::check_deadline(&mut tx, session.user_id).await?;
 
     if let Some((guardians, error)) = guardian::ask_contact(&mut tx, session.user_id, peer).await? {
         // O pedido fica registrado, mesmo sem a conversa abrir.

@@ -28,6 +28,10 @@ pub const MAX_BODY: usize = 14 * 1024 * 1024;
 const CHECKS_PER_DAY: i64 = 5;
 /// Idade mínima dos termos de uso.
 const MIN_YEARS: i32 = 13;
+/// Prazo de uma conta nova para confirmar a idade.
+pub const HOURS: i32 = 72;
+/// Prazo de quem já usava o Phup quando a leitura foi ligada.
+const DAYS_FOR_OLD: i32 = 30;
 
 #[derive(Clone)]
 pub struct Reader {
@@ -301,6 +305,43 @@ async fn start(app: &App, user: Uuid) -> Result<Uuid> {
     Ok(id)
 }
 
+/// Ao iniciar, dá um prazo a quem já tinha conta. Com a leitura desligada, ninguém consegue
+/// confirmar a idade, então ninguém tem prazo.
+pub async fn set_deadlines(db: &PgPool, on: bool, review: Option<&str>) -> sqlx::Result<()> {
+    if on {
+        sqlx::query(
+            "UPDATE users SET verify_by = now() + make_interval(days => $1)
+             WHERE verify_by IS NULL AND email IS NOT NULL AND email IS DISTINCT FROM $2",
+        )
+        .bind(DAYS_FOR_OLD)
+        .bind(review)
+        .execute(db)
+        .await?;
+    } else {
+        sqlx::query("UPDATE users SET verify_by = NULL WHERE verify_by IS NOT NULL")
+            .execute(db)
+            .await?;
+    }
+    Ok(())
+}
+
+/// Depois do prazo, quem não confirmou a idade ainda lê, mas não conversa.
+pub async fn check_deadline(db: &mut PgConnection, user: Uuid) -> Result<()> {
+    let late: bool = sqlx::query_scalar(
+        "SELECT birth_date IS NULL AND coalesce(verify_by <= now(), false) FROM users WHERE id = $1",
+    )
+    .bind(user)
+    .fetch_one(db)
+    .await?;
+    if late {
+        return Err(Error::conflict(
+            "age_required",
+            "O prazo para confirmar a sua idade acabou. Atualize o Phup e envie o documento em Você, Idade e guardião.",
+        ));
+    }
+    Ok(())
+}
+
 /// Correção feita pela equipe, quando a leitura errou. Sem data, a pessoa pode mandar outro
 /// documento, já com novas tentativas. Devolve quem perdeu o guardião.
 pub async fn correct(db: &mut PgConnection, user: Uuid, birth: Option<&str>) -> Result<Vec<Uuid>> {
@@ -336,10 +377,13 @@ pub async fn correct(db: &mut PgConnection, user: Uuid, birth: Option<&str>) -> 
     };
     sqlx::query(
         "UPDATE users SET birth_date = $2::text::date,
-             birth_checked_at = CASE WHEN $2 IS NOT NULL THEN now() END WHERE id = $1",
+             birth_checked_at = CASE WHEN $2 IS NOT NULL THEN now() END,
+             verify_by = CASE WHEN verify_by IS NOT NULL THEN now() + make_interval(hours => $3) END
+         WHERE id = $1",
     )
     .bind(user)
     .bind(birth)
+    .bind(HOURS)
     .execute(&mut *db)
     .await?;
     sqlx::query("DELETE FROM document_checks WHERE user_id = $1")

@@ -215,6 +215,7 @@ function Age({ account, details }: { account: Account; details: AccountDetails["
         items={[
           ["Data de nascimento", details.birth_date ? formatBirth(details.birth_date) : "não confirmada"],
           ...(details.birth_checked_at ? [["Conferida", formatDateTime(details.birth_checked_at)] as [string, string]] : []),
+          ...(details.verify_by ? [[details.verify_by > Date.now() ? "Prazo para confirmar" : "Sem conversar desde", formatDateTime(details.verify_by)] as [string, string]] : []),
           ["Tem guardião", details.has_guardian ? "sim" : "não"],
           ["É guardiã de", details.wards === 1 ? "1 pessoa" : `${formatNumber(details.wards)} pessoas`],
         ]}
@@ -246,7 +247,7 @@ function Age({ account, details }: { account: Account; details: AccountDetails["
               </Button>
             }
             title="Pedir um novo documento?"
-            description="A data atual é apagada e a pessoa ganha novas tentativas de envio. Se ela for guardiã de alguém, os vínculos são desfeitos."
+            description="A data atual é apagada e a pessoa ganha 72 horas e novas tentativas de envio. Se ela for guardiã de alguém, os vínculos são desfeitos."
             action="Pedir"
             onConfirm={() => save.mutate(null)}
           />
