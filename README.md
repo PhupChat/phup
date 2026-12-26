@@ -47,7 +47,9 @@ O que ela não cobre:
 
 ## QR code
 
-Cada pessoa tem o seu em Você > Meu QR code. Ele leva só o endereço `https://phup.kobbo.com.br/u/usuario`. Lido dentro do app, já abre a conversa. Lido pela câmera do celular, abre essa página, que chama o app por `phup://u/usuario`; aí o app pergunta antes, porque qualquer site pode ter um endereço desses. Nos dois casos quem abre a conversa é o mesmo pedido de quando se digita o usuário, então a aprovação do guardião continua valendo.
+Cada pessoa tem o seu em Você > Meu QR code. Ele leva só o endereço `https://phup.com.br/u/usuario`. Lido dentro do app, já abre a conversa. Lido pela câmera do celular, abre essa página, que chama o app por `phup://u/usuario`; aí o app pergunta antes, porque qualquer site pode ter um endereço desses. Nos dois casos quem abre a conversa é o mesmo pedido de quando se digita o usuário, então a aprovação do guardião continua valendo.
+
+O endereço antigo, `phup.kobbo.com.br`, precisa continuar no ar: as versões do app até a 56 falam com o servidor por ele, e o app ainda aceita os QR codes que o levam.
 
 ## Backup
 

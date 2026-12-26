@@ -33,7 +33,12 @@ class QrCodeTest {
     fun `sem código na imagem não há leitura`() = assertNull(readQr(ByteArray(200 * 200) { 127 }, 200, 200, 200))
 
     @Test
-    fun `entende o endereço da página e o do app`() {
+    fun `o código leva o endereço novo`() = assertEquals("https://phup.com.br/u/ana", personLink("ana"))
+
+    @Test
+    fun `entende o endereço da página, o antigo e o do app`() {
+        assertEquals("ana", personIn("https://phup.com.br/u/ana"))
+        assertEquals("ana", personIn(" HTTPS://PHUP.COM.BR/u/Ana/ "))
         assertEquals("ana", personIn("https://phup.kobbo.com.br/u/ana"))
         assertEquals("ana", personIn(" HTTPS://PHUP.KOBBO.COM.BR/u/Ana/ "))
         assertEquals("ana_1", personIn("phup://u/ana_1"))
@@ -43,6 +48,7 @@ class QrCodeTest {
     fun `recusa o que não é do Phup`() {
         for (text in listOf(
             "", "ana", "@ana", "https://exemplo.com/u/ana", "http://phup.kobbo.com.br/u/ana", "https://phup.kobbo.com.br.exemplo.com/u/ana",
+            "http://phup.com.br/u/ana", "https://phup.com.br.exemplo.com/u/ana", "https://phupxcom.br/u/ana", "https://phup.com.br/u/ana?x=1",
             "https://phupxkobbo.com.br/u/ana", "https://phup.kobbo.com.br/u/ana?x=1", "https://phup.kobbo.com.br/u/an", "phup://u/ana/bia",
             "phup://u/${"a".repeat(21)}", "phup://u/josé", "phup://chat/ana",
         )) assertNull(text, personIn(text))

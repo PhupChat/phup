@@ -67,7 +67,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- O botão da página phup.kobbo.com.br/u/usuario. -->
+            <!-- O botão da página phup.com.br/u/usuario. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

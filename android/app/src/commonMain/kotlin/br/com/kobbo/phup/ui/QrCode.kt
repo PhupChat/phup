@@ -18,7 +18,7 @@ import qrcode.raw.QRCodeProcessor
 /** O que o QR code de uma pessoa leva. A câmera do celular também abre este endereço, e a página de lá chama o app. */
 fun personLink(username: String) = "$SITE/u/$username"
 
-private val PersonLink = Regex("(?:${Regex.escape(SITE)}|phup:/)/u/([a-z][a-z0-9_]{2,19})/?", RegexOption.IGNORE_CASE)
+private val PersonLink = Regex("(?:${Regex.escape(SITE)}|${Regex.escape(OLD_SITE)}|phup:/)/u/([a-z][a-z0-9_]{2,19})/?", RegexOption.IGNORE_CASE)
 
 /** O usuário que um código ou endereço indica, ou `null` se ele não é do Phup. Qualquer um pode criar um: não confie nele. */
 fun personIn(text: String): String? = PersonLink.matchEntire(text.trim())?.groupValues?.get(1)?.lowercase()
