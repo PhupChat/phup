@@ -11,7 +11,10 @@ import br.com.kobbo.phup.media.AudioRecorder
 import br.com.kobbo.phup.media.PHOTO_SIDE
 
 /** As páginas públicas são sempre as de produção, que é onde as lojas também as procuram. */
-const val SITE = "https://phup.kobbo.com.br"
+const val SITE = "https://phup.com.br"
+
+/** O primeiro endereço do Phup. Continua no ar, e há QR codes e links já compartilhados com ele. */
+const val OLD_SITE = "https://phup.kobbo.com.br"
 const val SUPPORT = "contato@kobbo.com.br"
 
 /** O que as telas pedem ao aparelho e cada sistema faz do seu jeito. */
