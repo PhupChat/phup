@@ -30,20 +30,20 @@ final class PonteTests: XCTestCase {
         let package = try XCTUnwrap(beto.keyPackages(count: 1)?.first)
         XCTAssertTrue(ana.accepts(userId: "beto", keyPackage: package))
         XCTAssertFalse(ana.accepts(userId: "carla", keyPackage: package))
-        let new = try XCTUnwrap(ana.createGroup(invitees: [.init(userId: "beto", keyPackage: package)]))
-        let joined = try XCTUnwrap(beto.joinGroup(welcome: new.welcome, sender: "ana", pair: true))
+        let new = try XCTUnwrap(ana.startGroup(invitees: [.init(userId: "beto", keyPackage: package)]))
+        let joined = try XCTUnwrap(beto.enterGroup(welcome: new.welcome, sender: "ana", pair: true))
         XCTAssertEqual(joined.id, new.group.id)
         XCTAssertEqual(joined.members.map(\.userId), ["ana"])
 
-        let sealed = try XCTUnwrap(ana.encrypt(groupId: joined.id, plaintext: Data("oi".utf8)))
+        let sealed = try XCTUnwrap(ana.sealText(groupId: joined.id, plaintext: Data("oi".utf8)))
         let reopened = try XCTUnwrap(ponte.loadDevice(entries: try XCTUnwrap(beto.takeChanges())))
-        let opened = try XCTUnwrap(reopened.decrypt(groupId: joined.id, ciphertext: sealed))
+        let opened = try XCTUnwrap(reopened.openText(groupId: joined.id, ciphertext: sealed))
         XCTAssertEqual(opened.sender, "ana")
         XCTAssertEqual(opened.plaintext, Data("oi".utf8))
-        XCTAssertNil(reopened.decrypt(groupId: "nenhum", ciphertext: sealed))
+        XCTAssertNil(reopened.openText(groupId: "nenhum", ciphertext: sealed))
         XCTAssertNotNil(ana.safetyNumber(peerUserId: "beto", peerKey: new.group.members[0].key))
-        XCTAssertTrue(ana.deleteGroup(groupId: joined.id))
-        XCTAssertNil(ana.encrypt(groupId: joined.id, plaintext: Data("oi".utf8)))
+        XCTAssertTrue(ana.forgetGroup(groupId: joined.id))
+        XCTAssertNil(ana.sealText(groupId: joined.id, plaintext: Data("oi".utf8)))
     }
 
     func testChaveDoBackup() throws {

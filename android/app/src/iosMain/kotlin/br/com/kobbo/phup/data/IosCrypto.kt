@@ -28,18 +28,22 @@ interface SwiftCrypto {
     fun openAes(sealed: NSData, key: NSData, nonce: NSData, context: NSData): NSData?
 }
 
+/**
+ * Os nomes são diferentes dos de [CryptoDevice] de propósito: quando duas funções têm o mesmo nome e
+ * tipos diferentes, o Kotlin muda uma delas na versão que o Swift enxerga.
+ */
 interface SwiftDevice {
     fun takeChanges(): List<SwiftChange>?
     fun keyPackages(count: Int): List<NSData>?
     fun lastResortKeyPackage(): NSData?
     fun accepts(userId: String, keyPackage: NSData): Boolean
-    fun createGroup(invitees: List<SwiftInvitee>): SwiftNewGroup?
-    fun joinGroup(welcome: NSData, sender: String, pair: Boolean): CryptoGroup?
-    fun encrypt(groupId: String, plaintext: NSData): NSData?
-    fun decrypt(groupId: String, ciphertext: NSData): SwiftOpened?
+    fun startGroup(invitees: List<SwiftInvitee>): SwiftNewGroup?
+    fun enterGroup(welcome: NSData, sender: String, pair: Boolean): CryptoGroup?
+    fun sealText(groupId: String, plaintext: NSData): NSData?
+    fun openText(groupId: String, ciphertext: NSData): SwiftOpened?
 
     /** `false` se não deu. */
-    fun deleteGroup(groupId: String): Boolean
+    fun forgetGroup(groupId: String): Boolean
     fun safetyNumber(peerUserId: String, peerKey: String): String?
 }
 
@@ -105,19 +109,19 @@ private class IosDevice(private val device: SwiftDevice) : CryptoDevice {
     override fun accepts(invitee: Invitee) = device.accepts(invitee.userId, invitee.keyPackage.toNSData())
 
     override fun createGroup(invitees: List<Invitee>): NewGroup =
-        device.createGroup(invitees.map { SwiftInvitee(it.userId, it.keyPackage.toNSData()) }).orFail()
+        device.startGroup(invitees.map { SwiftInvitee(it.userId, it.keyPackage.toNSData()) }).orFail()
             .let { NewGroup(it.group, it.welcome.toByteArray()) }
 
     override fun joinGroup(welcome: ByteArray, sender: String, pair: Boolean) =
-        device.joinGroup(welcome.toNSData(), sender, pair).orFail()
+        device.enterGroup(welcome.toNSData(), sender, pair).orFail()
 
-    override fun encrypt(groupId: String, plaintext: ByteArray) = device.encrypt(groupId, plaintext.toNSData()).orFail().toByteArray()
+    override fun encrypt(groupId: String, plaintext: ByteArray) = device.sealText(groupId, plaintext.toNSData()).orFail().toByteArray()
 
     override fun decrypt(groupId: String, ciphertext: ByteArray) =
-        device.decrypt(groupId, ciphertext.toNSData()).orFail().let { OpenedText(it.sender, it.plaintext.toByteArray()) }
+        device.openText(groupId, ciphertext.toNSData()).orFail().let { OpenedText(it.sender, it.plaintext.toByteArray()) }
 
     override fun deleteGroup(groupId: String) {
-        if (!device.deleteGroup(groupId)) throw CryptoException("a criptografia recusou o pedido")
+        if (!device.forgetGroup(groupId)) throw CryptoException("a criptografia recusou o pedido")
     }
 
     override fun safetyNumber(peerUserId: String, peerKey: String) = device.safetyNumber(peerUserId, peerKey).orFail()
