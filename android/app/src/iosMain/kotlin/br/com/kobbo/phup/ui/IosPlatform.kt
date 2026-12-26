@@ -17,10 +17,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.kobbo.phup.data.AlertSound
-import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.LocalStore
 import br.com.kobbo.phup.data.PhoneContact
 import br.com.kobbo.phup.data.SharedContact
+import br.com.kobbo.phup.media.openInPhoneBook
+import br.com.kobbo.phup.media.saveToPhoneBook
 import br.com.kobbo.phup.media.share
 import br.com.kobbo.phup.media.shareFile
 import kotlinx.coroutines.delay
@@ -52,8 +53,7 @@ internal object IosPlatform : Platform {
 
     override fun openNotificationSettings() = open(UIApplicationOpenNotificationSettingsURLString)
 
-    /** Depende da agenda, que ainda não foi ligada no iPhone. */
-    override fun saveContact(contact: SharedContact) = notReady()
+    override fun saveContact(contact: SharedContact) = saveToPhoneBook(contact)
 
     /** O próprio iPhone pergunta antes de ligar. */
     override fun dial(number: String) = open("tel:" + number.filter { it in '0'..'9' || it == '+' })
@@ -63,8 +63,7 @@ internal object IosPlatform : Platform {
     /** O iPhone oferece os apps que abrem o arquivo e também o de guardar em Arquivos. */
     override fun openFile(path: String, name: String) = shareFile(path, name)
 
-    /** Depende da agenda, que ainda não foi ligada no iPhone. */
-    override fun openPhoneContact(phone: PhoneContact) = notReady()
+    override fun openPhoneContact(phone: PhoneContact) = openInPhoneBook(phone)
 
     override fun copy(text: String) {
         UIPasteboard.generalPasteboard.string = text
@@ -135,24 +134,5 @@ actual fun LightStatusBarIcons() = Unit
 actual fun QrCamera(modifier: Modifier, onRead: (String) -> Unit) {
     Box(modifier.background(PhupColors.Card), contentAlignment = Alignment.Center) {
         Text("Ainda não disponível nesta versão", style = MaterialTheme.typography.bodyLarge, color = PhupColors.Ink)
-    }
-}
-
-/** A galeria e a câmera do iPhone ainda não foram ligadas: por enquanto, só avisa. */
-@Composable
-actual fun PhotoSourceSheet(
-    open: Boolean,
-    onDismiss: () -> Unit,
-    onRemove: (() -> Unit)?,
-    more: @Composable () -> Unit,
-    gifs: Boolean,
-    side: Int,
-    onPhoto: (FileDraft) -> Unit,
-) {
-    LaunchedEffect(open) {
-        if (open) {
-            IosPlatform.notReady()
-            onDismiss()
-        }
     }
 }

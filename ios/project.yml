@@ -19,6 +19,9 @@ targets:
     platform: iOS
     sources:
       - Phup
+      # Os mesmos stickers do Android.
+      - path: ../android/app/src/main/assets/stickers
+        type: folder
       - path: ../crypto/target/swift/phup_crypto.swift
         optional: true
     info:
@@ -33,6 +36,7 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         PhupServidor: https://phup.com.br
         NSCameraUsageDescription: O Phup usa a câmera para as fotos e os vídeos que você mandar e para ler QR codes.
+        NSContactsUsageDescription: O Phup usa os contatos para abrir ou guardar os que você pedir. A sua agenda não sai do iPhone.
         NSMicrophoneUsageDescription: O Phup usa o microfone para gravar as suas mensagens de voz.
         NSPhotoLibraryAddUsageDescription: O Phup guarda na galeria as fotos que você pedir para salvar.
         # Só para falar com um servidor de teste neste computador.

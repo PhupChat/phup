@@ -253,7 +253,3 @@ private fun MovingFile(file: MediaFile, name: String, crop: Boolean) {
         else -> CircularProgressIndicator(color = PhupColors.Accent)
     }
 }
-
-/** Os stickers do app e os da pessoa, prontos para enviar. */
-@Composable
-expect fun StickerGrid(repository: ChatRepository, modifier: Modifier, onSend: (FileDraft) -> Unit)
