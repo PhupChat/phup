@@ -202,7 +202,7 @@ private fun StickerMaker(picture: ImageBitmap, onDismiss: () -> Unit, onDone: (I
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(Modifier.clip(RoundedCornerShape(20.dp)).background(PhupColors.ChatBackground).padding(16.dp)) {
-                    Image(result.asImageImageBitmap(), "Como o sticker fica", Modifier.size(190.dp))
+                    Image(result, "Como o sticker fica", Modifier.size(190.dp))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Cut.entries.forEach {
