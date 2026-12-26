@@ -1755,6 +1755,22 @@ async fn paginas_publicas_abrem(db: PgPool) {
         assert_eq!(response.status(), 200, "{path}");
         assert!(response.headers().contains_key("content-security-policy"));
     }
+    // Tudo o que o site pede precisa existir no servidor.
+    let html = include_str!("../web/inicio.html");
+    let css = include_str!("../web/site/site.css");
+    let files: std::collections::BTreeSet<_> = [html, css]
+        .iter()
+        .flat_map(|text| text.split("/site/").skip(1))
+        .map(|rest| rest.split(['"', ')']).next().unwrap())
+        .collect();
+    assert!(files.len() > 10);
+    for file in files {
+        let url = format!("http://{}/site/{file}", server.host);
+        let response = server.http.get(url).send().await.unwrap();
+        assert_eq!(response.status(), 200, "{file}");
+    }
+    let url = format!("http://{}/site/outro.css", server.host);
+    assert_eq!(server.http.get(url).send().await.unwrap().status(), 404);
 }
 
 #[sqlx::test]
