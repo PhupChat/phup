@@ -56,25 +56,25 @@ private final class Aparelho: SwiftDevice {
         device.accepts(invitee: Invitee(userId: userId, keyPackage: keyPackage))
     }
 
-    func createGroup(invitees: [SwiftInvitee]) -> SwiftNewGroup? {
+    func startGroup(invitees: [SwiftInvitee]) -> SwiftNewGroup? {
         guard let new = try? device.createGroup(invitees: invitees.map { Invitee(userId: $0.userId, keyPackage: $0.keyPackage) })
         else { return nil }
         return SwiftNewGroup(group: common(new.group), welcome: new.welcome)
     }
 
-    func joinGroup(welcome: Data, sender: String, pair: Bool) -> CryptoGroup? {
+    func enterGroup(welcome: Data, sender: String, pair: Bool) -> CryptoGroup? {
         (try? device.joinGroup(welcome: welcome, sender: sender, pair: pair)).map(common)
     }
 
-    func encrypt(groupId: String, plaintext: Data) -> Data? {
+    func sealText(groupId: String, plaintext: Data) -> Data? {
         try? device.encrypt(groupId: groupId, plaintext: plaintext)
     }
 
-    func decrypt(groupId: String, ciphertext: Data) -> SwiftOpened? {
+    func openText(groupId: String, ciphertext: Data) -> SwiftOpened? {
         (try? device.decrypt(groupId: groupId, ciphertext: ciphertext)).map { SwiftOpened(sender: $0.sender, plaintext: $0.plaintext) }
     }
 
-    func deleteGroup(groupId: String) -> Bool {
+    func forgetGroup(groupId: String) -> Bool {
         (try? device.deleteGroup(groupId: groupId)) != nil
     }
 

@@ -21,14 +21,14 @@ final class ContaTests: XCTestCase {
 
         let chat = try await ana.startChat(username: "beto")
         ana.send(chatId: chat, text: "Oi, Beto! Chegou aí? 👋", replyTo: nil, preview: false)
-        try await wait("a mensagem não chegou") { self.texts(beto, chat).contains("Oi, Beto! Chegou aí? 👋") }
+        try await wait("a mensagem não chegou") { self.texts(beto).contains("Oi, Beto! Chegou aí? 👋") }
         beto.send(chatId: chat, text: "Chegou! Estou no iPhone.", replyTo: nil, preview: false)
-        try await wait("a resposta não chegou") { self.texts(ana, chat).contains("Chegou! Estou no iPhone.") }
+        try await wait("a resposta não chegou") { self.texts(ana).contains("Chegou! Estou no iPhone.") }
 
         // Fechar e abrir o app não pode perder a conversa nem as chaves.
         let again = PhupPhone(server: server, folder: folder)
         let reopened = try XCTUnwrap(repository(again))
-        XCTAssertEqual(texts(reopened, chat), ["Oi, Beto! Chegou aí? 👋", "Chegou! Estou no iPhone."])
+        XCTAssertEqual(texts(reopened), ["Oi, Beto! Chegou aí? 👋", "Chegou! Estou no iPhone."])
     }
 
     private func enter(_ phone: PhupPhone, _ username: String, _ name: String, _ log: String) async throws -> ChatRepository {
@@ -36,7 +36,7 @@ final class ContaTests: XCTestCase {
         let email = "\(username)@exemplo.com"
         try await accounts.requestCode(email: email)
         try await accounts.verify(email: email, code: try code(email, log))
-        try await accounts.updateProfile(name: name, username: username)
+        try await accounts.saveProfile(name: name, username: username)
         return try XCTUnwrap(repository(phone))
     }
 
@@ -51,9 +51,10 @@ final class ContaTests: XCTestCase {
         (phone.accounts?.state.value as? AccountStateReady)?.repository
     }
 
-    private func texts(_ repository: ChatRepository, _ chat: String) -> [String] {
+    /// As duas contas são novas: só existe esta conversa.
+    private func texts(_ repository: ChatRepository) -> [String] {
         let chats = repository.chats.value as? [Chat] ?? []
-        return chats.first { $0.contact.id == chat }?.messages.compactMap { ($0.content as? ContentText)?.text } ?? []
+        return chats.flatMap(\.messages).compactMap { ($0.content as? ContentText)?.text }
     }
 
     private func wait(_ problem: String, until done: () -> Bool) async throws {

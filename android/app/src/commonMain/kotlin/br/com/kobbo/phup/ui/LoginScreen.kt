@@ -167,7 +167,7 @@ private fun ProfileScreen(accounts: Accounts) {
         PhupField(name, { name = it }, "Nome", capitalization = KeyboardCapitalization.Words)
         PhupField(username, { username = it.trim().lowercase() }, "Usuário", placeholder = "ex.: maria_silva", error = request.error)
         PhupButton("Começar a conversar", enabled = name.isNotBlank() && username.isNotBlank(), busy = request.busy) {
-            request.run { accounts.updateProfile(name, username) }
+            request.run { accounts.saveProfile(name, username) }
         }
         TextButton(accounts::logout, Modifier.align(Alignment.CenterHorizontally)) { Text("Entrar com outro e-mail") }
     }

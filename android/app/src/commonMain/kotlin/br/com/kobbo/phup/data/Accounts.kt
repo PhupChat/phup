@@ -64,7 +64,7 @@ class Accounts(
     /** Para confirmar a idade antes de a conta ter um perfil. */
     fun guardianship(): Guardianship? = token?.let { Guardianship(api.withToken(it)) }
 
-    suspend fun updateProfile(name: String, username: String) {
+    suspend fun saveProfile(name: String, username: String) {
         val token = token ?: return
         try {
             remember(api.withToken(token).updateProfile(name, username))
