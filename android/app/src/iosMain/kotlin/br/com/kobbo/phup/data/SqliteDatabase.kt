@@ -2,6 +2,8 @@
 
 package br.com.kobbo.phup.data
 
+import cnames.structs.sqlite3
+import cnames.structs.sqlite3_stmt
 import kotlinx.cinterop.CPointer
 import kotlinx.cinterop.CPointerVar
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -23,7 +25,6 @@ import phup.sqlite.SQLITE_OPEN_FULLMUTEX
 import phup.sqlite.SQLITE_OPEN_READWRITE
 import phup.sqlite.SQLITE_ROW
 import phup.sqlite.SQLITE_TRANSIENT
-import phup.sqlite.sqlite3
 import phup.sqlite.sqlite3_bind_blob
 import phup.sqlite.sqlite3_bind_int64
 import phup.sqlite.sqlite3_bind_null
@@ -41,7 +42,6 @@ import phup.sqlite.sqlite3_finalize
 import phup.sqlite.sqlite3_open_v2
 import phup.sqlite.sqlite3_prepare_v2
 import phup.sqlite.sqlite3_step
-import phup.sqlite.sqlite3_stmt
 
 /** O SQLite do iPhone, aberto até o app fechar. Os erros levam só o número dele, nunca o conteúdo. */
 class SqliteDatabase(path: String) : Database {
