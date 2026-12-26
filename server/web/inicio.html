@@ -3,20 +3,157 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Phup</title>
-<meta name="description" content="Conversas, momentos e chamadas de voz e vídeo com criptografia de ponta a ponta.">
-<link rel="stylesheet" href="/estilo.css">
+<title>Phup: conversas só entre vocês</title>
+<meta name="description" content="Mensagens, grupos, momentos e chamadas de voz e vídeo com criptografia de ponta a ponta. Para Android, no Google Play.">
+<meta name="theme-color" content="#ffc24a">
+<link rel="canonical" href="https://phup.com.br/">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="pt_BR">
+<meta property="og:url" content="https://phup.com.br/">
+<meta property="og:title" content="Phup: conversas só entre vocês">
+<meta property="og:description" content="Mensagens, grupos, momentos e chamadas com criptografia de ponta a ponta.">
+<meta property="og:image" content="https://phup.com.br/site/compartilhar.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" type="image/png" href="/site/icone.png">
+<link rel="apple-touch-icon" href="/site/icone.png">
+<link rel="preload" href="/site/gabarito_700.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="/site/site.css">
 </head>
 <body>
-<header><a href="/">Phup</a></header>
+<a class="skip" href="#conteudo">Pular para o conteúdo</a>
+
+<div class="hero">
+<header class="wrap">
+<a class="logo" href="/"><img src="/site/mascote.svg" alt="" width="40" height="36">Phup</a>
+<nav aria-label="Seções">
+<a href="#privacidade">Privacidade</a>
+<a href="#recursos">Recursos</a>
+<a href="#familias">Famílias</a>
+<a href="#duvidas">Dúvidas</a>
+</nav>
+</header>
+<div class="wrap opening" id="conteudo">
+<div class="words">
+<h1>Suas conversas, só entre vocês</h1>
+<p>O Phup é um app de mensagens com criptografia de ponta a ponta. O que você escreve, fala e mostra só abre no celular de quem está na conversa.</p>
+<p><a class="button" href="https://play.google.com/store/apps/details?id=br.com.kobbo.phup">Baixar no Google Play</a></p>
+<p class="small">Para Android 8 ou mais novo. A partir de 13 anos.</p>
+</div>
+<div class="stage">
+<img class="mascot" src="/site/mascote.svg" alt="" width="540" height="490">
+<img class="phone back" src="/site/conversa.webp" alt="Uma conversa no Phup, com mensagens, um áudio e a foto de uma praia" width="704" height="1565">
+<img class="phone front" src="/site/home.webp" alt="A lista de conversas do Phup, com pessoas e grupos" width="704" height="1565">
+</div>
+</div>
+</div>
+
 <main>
-<h1>Phup</h1>
-<p>Conversas, grupos, momentos e chamadas de voz e vídeo com criptografia de ponta a ponta. Só quem participa da conversa consegue ler, ver ou ouvir.</p>
-<p>Precisa de ajuda? Escreva para <a href="mailto:contato@kobbo.com.br">contato@kobbo.com.br</a>.</p>
+<section class="blue" id="privacidade">
+<div class="wrap">
+<h2>O servidor entrega a mensagem sem conseguir ler</h2>
+<p class="lead">Ela sai do seu celular já trancada, e a chave fica só com quem está na conversa.</p>
+<div class="path">
+<div class="side">
+<h3>No celular de vocês</h3>
+<p class="bubble">Sábado a gente foge pra praia?</p>
+<p class="bubble mine">Fecho agora. Que horas?</p>
+<p class="bubble">Levo a canga e você leva o gelo</p>
+</div>
+<div class="side locked">
+<h3>No nosso servidor</h3>
+<p class="bubble" aria-label="Mensagem cifrada">q7Zt0vXe+Lm9RbA2uYwK4s</p>
+<p class="bubble mine" aria-label="Mensagem cifrada">Hc3/fPz81NdoTgVJ6x</p>
+<p class="bubble" aria-label="Mensagem cifrada">9WkEa5iUQ+r0ByMj7GnSl2D</p>
+</div>
+</div>
+<div class="facts">
+<div><h3>O que protegemos</h3><p>Textos, fotos, áudios, arquivos, localização, momentos e chamadas vão cifrados. O histórico fica no seu aparelho, e não no servidor.</p></div>
+<div><h3>O que o servidor sabe</h3><p>Quem conversa com quem, quem está em cada grupo, quando e o tamanho aproximado das mensagens. O conteúdo, não.</p></div>
+<div><h3>Como conferir</h3><p>Cada conversa tem um código de segurança, que vira um desenho. Se ele for igual nos dois celulares, ninguém trocou as chaves no caminho.</p></div>
+</div>
+<p class="more"><a href="/privacidade">Ler a política de privacidade</a></p>
+</div>
+</section>
+
+<section class="pale" id="recursos">
+<div class="wrap">
+<h2>Tudo para conversar do seu jeito</h2>
+<div class="tiles">
+<article class="calls">
+<div><h3>Chamadas de voz e de vídeo</h3><p>Ligue de dentro da conversa. Dá para começar só com a voz e abrir a câmera no meio.</p></div>
+<img src="/site/chamada.webp" alt="Chamada de voz em andamento" width="704" height="1565" loading="lazy">
+</article>
+<article class="moments">
+<div><h3>Momentos que somem em 24 horas</h3><p>Uma foto do seu dia, só para as pessoas que você escolher.</p></div>
+<img src="/site/momentos.webp" alt="Momentos de amigos: uma praia, um café, um disco e uma serra" width="704" height="962" loading="lazy">
+</article>
+<article class="groups">
+<div><h3>Grupos de até 50 pessoas</h3><p>A viagem, o prédio e a turma, com a mesma criptografia das conversas a dois.</p></div>
+<img src="/site/grupo.webp" alt="Mensagens do grupo Trilha de domingo" width="704" height="565" loading="lazy">
+</article>
+<article class="colors">
+<div><h3>Quatro esquemas de cores</h3><p>Céu, Algodão, Manga ou Vinho: escolha a cara do seu app.</p></div>
+<img src="/site/cores.webp" alt="Escolha de cores do app: Céu, Algodão, Manga e Vinho" width="704" height="450" loading="lazy">
+</article>
+</div>
+<ul class="extras">
+<li><strong>Mensagem agendada</strong> Escreva agora e envie na hora marcada.</li>
+<li><strong>Localização em tempo real</strong> Mostre onde você está pelo prazo que você escolher.</li>
+<li><strong>Arquivos de até 100 MB</strong> Documentos e vídeos, também cifrados.</li>
+<li><strong>Stickers e GIFs</strong> Da galeria, do teclado ou da busca.</li>
+<li><strong>QR code</strong> Mostre o seu, e a outra pessoa já abre a conversa.</li>
+<li><strong>Backup com senha</strong> Uma cópia dos textos que só a sua senha abre.</li>
+</ul>
+</div>
+</section>
+
+<section class="yellow" id="familias">
+<div class="wrap family">
+<div>
+<h2>Cuidado com crianças e adolescentes</h2>
+<p class="lead">O Phup é para quem tem 13 anos ou mais. Dos 13 aos 17, é preciso ter a autorização de um responsável.</p>
+<p class="more"><a href="/seguranca-infantil">Ver as regras de segurança infantil</a></p>
+</div>
+<dl>
+<div><dt>Denúncia com prioridade</dt><dd>Existe um motivo só para risco a criança ou adolescente, e esses casos passam na frente.</dd></div>
+<div><dt>Bloqueio sem aviso</dt><dd>Dá para bloquear quem incomoda. A pessoa não fica sabendo.</dd></div>
+<div><dt>Perigo agora? Ligue 190</dt><dd>O Disque 100 recebe denúncias de graça, a qualquer hora.</dd></div>
+</dl>
+</div>
+</section>
+
+<section class="white" id="duvidas">
+<div class="wrap faq">
+<h2>Dúvidas</h2>
+<div>
+<details open><summary>Preciso informar meu telefone?</summary><p>Não. Você entra com o e-mail e um código de 6 números, e as pessoas encontram você pelo nome de usuário.</p></details>
+<details><summary>Tem para iPhone?</summary><p>Por enquanto, o Phup está disponível só para Android.</p></details>
+<details><summary>E se eu perder o celular?</summary><p>O histórico fica no aparelho. Com o backup ligado, você recupera os textos em um celular novo usando a sua senha. Fotos, áudios e arquivos não entram na cópia. Sem o backup, ou sem a senha, não temos como recuperar as conversas.</p></details>
+<details><summary>Posso usar em dois aparelhos?</summary><p>A conta funciona em um aparelho por vez. Entrar em outro encerra o anterior.</p></details>
+<details><summary>Como excluo minha conta?</summary><p>No app ou na página <a href="/excluir-conta">Excluir conta</a>, quando você quiser.</p></details>
+</div>
+</div>
+</section>
 </main>
+
+<section class="blue last">
+<div class="wrap get">
+<div>
+<h2>Chame alguém para conversar</h2>
+<p class="lead">Baixe o Phup, escolha seu nome de usuário e mande a primeira mensagem.</p>
+<p><a class="button light" href="https://play.google.com/store/apps/details?id=br.com.kobbo.phup">Baixar no Google Play</a></p>
+</div>
+<figure><img src="/site/qr.svg" alt="QR code da página do Phup no Google Play" width="180" height="180" loading="lazy"><figcaption>No computador? Aponte a câmera do celular.</figcaption></figure>
+</div>
+</section>
+
 <footer>
-<nav><a href="/privacidade">Privacidade</a> <a href="/termos">Termos de uso</a> <a href="/seguranca-infantil">Segurança infantil</a> <a href="/excluir-conta">Excluir conta</a></nav>
+<div class="wrap">
+<nav aria-label="Informações"><a href="/privacidade">Privacidade</a> <a href="/termos">Termos de uso</a> <a href="/seguranca-infantil">Segurança infantil</a> <a href="/excluir-conta">Excluir conta</a></nav>
 <p>Phup é um aplicativo da Kobbo. <a href="mailto:contato@kobbo.com.br">contato@kobbo.com.br</a></p>
+</div>
 </footer>
 </body>
 </html>
