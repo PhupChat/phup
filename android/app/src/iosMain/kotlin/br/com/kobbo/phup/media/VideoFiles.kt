@@ -41,6 +41,9 @@ import platform.AVFoundation.AVMediaTypeVideo
 import platform.AVFoundation.AVMetadataItemFilter
 import platform.AVFoundation.AVPlayer
 import platform.AVFoundation.AVURLAsset
+import platform.AVFoundation.fileLengthLimit
+import platform.AVFoundation.metadata
+import platform.AVFoundation.metadataItemFilter
 import platform.AVFoundation.naturalSize
 import platform.AVFoundation.pause
 import platform.AVFoundation.play
@@ -114,9 +117,9 @@ private fun posterOf(video: AVURLAsset, durationMs: Long): ByteArray? {
 }
 
 /** Regrava em H.264, que todo celular abre, sem os dados escondidos no original. */
-private suspend fun shrink(source: LocalFile, target: LocalFile, preset: String?, limit: Long, onProgress: (Float) -> Unit): Boolean = coroutineScope {
+private suspend fun shrink(source: LocalFile, target: LocalFile, preset: String, limit: Long, onProgress: (Float) -> Unit): Boolean = coroutineScope {
     target.delete()
-    val export = AVAssetExportSession.exportSessionWithAsset(open(source), preset!!) ?: return@coroutineScope false
+    val export = AVAssetExportSession.exportSessionWithAsset(open(source), preset) ?: return@coroutineScope false
     export.outputURL = NSURL.fileURLWithPath(target.path)
     export.outputFileType = AVFileTypeMPEG4
     export.shouldOptimizeForNetworkUse = true

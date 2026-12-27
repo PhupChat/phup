@@ -51,7 +51,7 @@ import platform.UIKit.UIImagePickerController
 import platform.UIKit.UIImagePickerControllerDelegateProtocol
 import platform.UIKit.UIImagePickerControllerMediaURL
 import platform.UIKit.UIImagePickerControllerOriginalImage
-import platform.UIKit.UIImagePickerControllerQualityType
+import platform.UIKit.UIImagePickerControllerQualityTypeHigh
 import platform.UIKit.UIImagePickerControllerSourceType
 import platform.UIKit.UIRectFill
 import platform.UIKit.UINavigationControllerDelegateProtocol
@@ -139,7 +139,7 @@ internal suspend fun takePhoto(): UIImage? = openCamera({ it[UIImagePickerContro
 /** O vídeo gravado, em uma pasta temporária. O iPhone pede o microfone na primeira vez. */
 internal suspend fun recordVideo(): LocalFile? = openCamera({ info -> (info[UIImagePickerControllerMediaURL] as? NSURL)?.path?.let(::LocalFile) }) {
     it.mediaTypes = listOf(MOVIE)
-    it.videoQuality = UIImagePickerControllerQualityType.UIImagePickerControllerQualityTypeHigh
+    it.videoQuality = UIImagePickerControllerQualityTypeHigh
     it.videoMaximumDuration = MAX_VIDEO_MS / 1_000.0
 }
 
