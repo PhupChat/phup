@@ -48,6 +48,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.MediaFile
+import br.com.kobbo.phup.data.SearchQuery
 import br.com.kobbo.phup.data.formatDuration
 import br.com.kobbo.phup.media.AudioPlayback
 import br.com.kobbo.phup.media.AudioRecorder
@@ -115,7 +116,7 @@ fun PhotoViewer(path: String, caption: String, onClose: () -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun PhotoContent(photo: Content.Photo, mine: Boolean, onOptions: (() -> Unit)?, onOpen: (path: String) -> Unit) {
+fun PhotoContent(photo: Content.Photo, mine: Boolean, onOptions: (() -> Unit)?, query: SearchQuery?, onOpen: (path: String) -> Unit) {
     // Fotos muito compridas são cortadas na conversa e aparecem inteiras ao abrir.
     val frame = Modifier
         .width(216.dp)
@@ -143,7 +144,7 @@ fun PhotoContent(photo: Content.Photo, mine: Boolean, onOptions: (() -> Unit)?, 
         }
     }
     if (photo.caption.isNotBlank()) {
-        MessageText(photo.caption, mine, onOptions, Modifier.width(216.dp).padding(start = 7.dp, end = 7.dp, top = 5.dp))
+        MessageText(photo.caption, mine, onOptions, Modifier.width(216.dp).padding(start = 7.dp, end = 7.dp, top = 5.dp), query)
     }
 }
 

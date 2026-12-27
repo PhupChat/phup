@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.MediaFile
+import br.com.kobbo.phup.data.SearchQuery
 import br.com.kobbo.phup.data.formatDuration
 import br.com.kobbo.phup.data.formatSize
 import br.com.kobbo.phup.media.VideoPlayer
@@ -51,7 +52,7 @@ private val Shade = Color.Black.copy(alpha = 0.55f)
 /** A miniatura de um vídeo na conversa. Um toque toca ou, se ele for grande, começa a baixar. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun VideoContent(video: Content.Video, mine: Boolean, onOptions: (() -> Unit)?, onOpen: () -> Unit) {
+fun VideoContent(video: Content.Video, mine: Boolean, onOptions: (() -> Unit)?, query: SearchQuery?, onOpen: () -> Unit) {
     val file = video.file
     val label = when (file) {
         is MediaFile.Ready -> "Ver vídeo"
@@ -107,7 +108,7 @@ fun VideoContent(video: Content.Video, mine: Boolean, onOptions: (() -> Unit)?, 
         }
     }
     if (video.caption.isNotBlank()) {
-        MessageText(video.caption, mine, onOptions, Modifier.width(216.dp).padding(start = 7.dp, end = 7.dp, top = 5.dp))
+        MessageText(video.caption, mine, onOptions, Modifier.width(216.dp).padding(start = 7.dp, end = 7.dp, top = 5.dp), query)
     }
 }
 

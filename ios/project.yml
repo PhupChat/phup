@@ -73,10 +73,19 @@ targets:
         GENERATE_INFOPLIST_FILE: "YES"
         FRAMEWORK_SEARCH_PATHS: $(inherited) $(SRCROOT)/../android/app/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/../crypto/target/swift
+  PhupTelas:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [TestesDeTela]
+    dependencies:
+      - target: Phup
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
 schemes:
   Phup:
     build:
       targets:
         Phup: all
     test:
-      targets: [PhupTests]
+      targets: [PhupTests, PhupTelas]

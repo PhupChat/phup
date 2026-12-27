@@ -1,5 +1,6 @@
 package br.com.kobbo.phup.ui
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,6 +38,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.delete
 import androidx.compose.foundation.text.input.maxLength
@@ -68,10 +70,12 @@ import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.onSizeChanged
@@ -102,6 +106,7 @@ import br.com.kobbo.phup.data.MediaFile
 import br.com.kobbo.phup.data.Message
 import br.com.kobbo.phup.data.RemoteGif
 import br.com.kobbo.phup.data.Reply
+import br.com.kobbo.phup.data.SearchQuery
 import br.com.kobbo.phup.data.SharedContact
 import br.com.kobbo.phup.data.nowMillis
 import br.com.kobbo.phup.data.summary
@@ -123,10 +128,14 @@ import kotlinx.coroutines.launch
 private const val MAX_TEXT = 4_000
 private const val CLOCK_AFTER = 1_500L
 
+/** Por quanto tempo a mensagem aberta pela busca fica em destaque. */
+private const val SPOTLIGHT = 2_500L
+
 private val HeaderShape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String, Boolean) -> Unit, onMap: (String) -> Unit, ongoing: StateFlow<Map<String, OngoingCall>>, onAge: () -> Unit, onDetails: () -> Unit) {
+fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String, Boolean) -> Unit, onMap: (String) -> Unit, ongoing: StateFlow<Map<String, OngoingCall>>, /** A mensagem em que a conversa abre, em vez do fim. */ openAt: String?, onAge: () -> Unit, onDetails: () -> Unit) {
     val chats by repository.chats.collectAsStateWithLifecycle()
     val typing by repository.typing.collectAsStateWithLifecycle()
     val me by repository.me.collectAsStateWithLifecycle()
@@ -137,6 +146,17 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     val platform = rememberPlatform()
     var composerHeight by remember { mutableIntStateOf(0) }
     val messages = remember(chat.messages) { chat.messages.asReversed() }
+    val search = rememberChatSearch(messages)
+    BackHandler(search.open) { search.close() }
+    val draft = rememberTextFieldState()
+    var landing by rememberSaveable { mutableStateOf(openAt) }
+    var spotlight by remember { mutableStateOf<String?>(null) }
+
+    /** A altura da parte visível, depois de medir o campo de mensagem, que cobre o fim da lista. */
+    suspend fun visibleHeight() = snapshotFlow {
+        val layout = listState.layoutInfo
+        if (composerHeight == 0) 0 else layout.viewportSize.height - layout.beforeContentPadding - layout.afterContentPadding
+    }.first { it > 0 }
 
     // Enquanto a conversa está aberta, tudo o que chega já conta como lido.
     // O corte marca só o que chegou com a conversa fechada, e fica até a pessoa responder ou sair.
@@ -155,12 +175,12 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
         if (first != null) {
             divider = first
             dividerCount = chat.unread
+        }
+        // Quem está vendo o que procurou não é levado para outro lugar.
+        if (landing != null || search.open) return@LaunchedEffect
+        if (first != null) {
             // Deixa o corte perto do topo. Se tudo couber na tela, a lista fica no fim como sempre.
-            val height = snapshotFlow {
-                // Só depois de medir o campo de mensagem, que cobre o fim da lista.
-                val layout = listState.layoutInfo
-                if (composerHeight == 0) 0 else layout.viewportSize.height - layout.beforeContentPadding - layout.afterContentPadding
-            }.first { it > 0 }
+            val height = visibleHeight()
             val index = messages.indexOfFirst { it.id == first }.coerceAtLeast(0) + 1 // a posição 0 é a de quem está digitando
             listState.scrollToItem(index, -(height * 7 / 10))
             // Com o corte já desenhado, confere se ele aparece: uma foto é alta e o empurraria para fora.
@@ -174,6 +194,22 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
         } else if (last?.mine == true || listState.firstVisibleItemIndex <= 2) {
             listState.animateScrollToItem(0) // quem está lendo o que veio antes não é puxado para o fim
         }
+    }
+    LaunchedEffect(Unit) {
+        val id = landing ?: return@LaunchedEffect
+        val index = messages.indexOfFirst { it.id == id }
+        if (index >= 0) {
+            listState.scrollToItem(index + 1, -(visibleHeight() * 2 / 5))
+            spotlight = id
+        }
+        landing = null
+        delay(SPOTLIGHT)
+        spotlight = null
+    }
+    LaunchedEffect(search.current) {
+        val id = search.current ?: return@LaunchedEffect
+        val index = messages.indexOfFirst { it.id == id }
+        if (index >= 0) listState.animateScrollToItem(index + 1, -(visibleHeight() * 2 / 5))
     }
     LaunchedEffect(resumes) {
         delay(1_500)
@@ -208,9 +244,10 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     var watching by rememberSaveable { mutableStateOf<String?>(null) }
     var preview by remember { mutableStateOf<FileDraft?>(null) }
     var replyingTo by rememberSaveable { mutableStateOf<String?>(null) }
+    // A resposta é escrita no campo de mensagem, que a busca esconde.
+    LaunchedEffect(replyingTo) { if (replyingTo != null) search.close() }
     var reactionsOf by rememberSaveable { mutableStateOf<String?>(null) }
     var scheduling by rememberSaveable { mutableStateOf<String?>(null) }
-    var scheduledCount by remember { mutableIntStateOf(0) }
     var showingScheduled by rememberSaveable { mutableStateOf(false) }
     val scheduled = repository.scheduled.collectAsStateWithLifecycle().value[chatId].orEmpty()
     var optionsFor by rememberSaveable { mutableStateOf<String?>(null) }
@@ -275,7 +312,15 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     Box(Modifier.fillMaxSize().background(PhupColors.ChatBackground).imePadding()) {
         Box(Modifier.fillMaxSize().backdropSource(backdrop).background(PhupColors.ChatBackground)) {
             Column {
-                ChatHeader(chat.contact, group, typing[chatId], onBack, onCall, onHeader)
+                if (search.open) {
+                    ChatSearchField(search, Modifier.clip(HeaderShape).background(PhupColors.Header))
+                } else {
+                    ChatHeader(chat.contact, group, typing[chatId], onBack, onCall, onHeader) {
+                        recorder.stop()
+                        search.text = ""
+                    }
+                }
+                val query = if (search.open) search.query else null
                 val call = ongoing.collectAsStateWithLifecycle().value[chatId]
                 if (call != null && group?.left == false) JoinBar(call, group) { onCall(chatId, call.video) }
                 LazyColumn(
@@ -293,7 +338,9 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                     // Sempre presente, com ou sem ninguém digitando, para as posições da lista não mudarem.
                     item(key = "digitando") { TypingBubble(typing[chatId] != null) }
                     itemsIndexed(messages, key = { _, it -> it.id }) { index, message ->
-                        Column(Modifier.animateItem()) {
+                        val marked = message.id == spotlight || message.id == search.current
+                        val mark by animateColorAsState(PhupColors.Accent.copy(alpha = if (marked) 0.16f else 0f), label = "destaque")
+                        Column(Modifier.animateItem().drawBehind { drawRoundRect(mark, cornerRadius = CornerRadius(17.dp.toPx())) }) {
                             // A lista está invertida: o próximo item é a mensagem anterior.
                             if (messages.getOrNull(index + 1)?.day != message.day) DayChip(message.day)
                             if (message.id == divider) NewMessages(dividerCount)
@@ -329,6 +376,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                                         }
                                     },
                                     onStop = { repository.stopSharing(chatId) },
+                                    query = query,
                                 ) { path, caption ->
                                     viewing = path to caption
                                 }
@@ -351,7 +399,9 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                 }
             }
         }
-        if (group?.left == true) {
+        if (search.open) {
+            ChatSearchBar(search, Modifier.align(Alignment.BottomCenter).onSizeChanged { composerHeight = it.height })
+        } else if (group?.left == true) {
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -384,6 +434,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
         } else {
             Composer(
                 repository = repository,
+                state = draft,
                 backdrop = backdrop,
                 recorder = recorder,
                 onType = { repository.onTyping(chatId) },
@@ -392,7 +443,6 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                     replyingTo = null
                 },
                 onSchedule = { text: String -> scheduling = text }.takeIf { !repository.demo && platform.sendsWhileClosed },
-                clearWhen = scheduledCount,
                 above = {
                     if (sharing != null) SharingPill(sharing.until) { repository.stopSharing(chatId) }
                     if (scheduled.isNotEmpty()) ScheduledPill(scheduled) { showingScheduled = true }
@@ -476,7 +526,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                 repository.schedule(chatId, text, at, replyingTo)
                 replyingTo = null
                 scheduling = null
-                scheduledCount++ // limpa o campo de mensagem
+                draft.clearText()
             }
         }
         if (showingScheduled && scheduled.isNotEmpty()) {
@@ -619,6 +669,7 @@ private fun ChatHeader(
     onBack: () -> Unit,
     onCall: (String, Boolean) -> Unit,
     onDetails: (() -> Unit)?,
+    onSearch: () -> Unit,
 ) {
     val status = when {
         group != null -> group.members.sortedBy { it.isMe }.joinToString { if (it.isMe) "você" else it.name.substringBefore(' ') }
@@ -669,6 +720,7 @@ private fun ChatHeader(
                 )
             }
         }
+        RoundButton(PhupIcons.Search, "Buscar nesta conversa", onSearch)
         val canCall = if (contact.isGroup) group != null && !group.left && group.members.size > 1 else !contact.isSelf && contact.reachable
         if (canCall) {
             RoundButton(PhupIcons.Video, "Chamada de vídeo", { onCall(contact.id, true) })
@@ -790,6 +842,7 @@ private fun Bubble(
     marker: Contact,
     onOpen: () -> Unit,
     onStop: () -> Unit,
+    query: SearchQuery?,
     onOpenPhoto: (path: String, caption: String) -> Unit,
 ) {
     val mine = message.mine
@@ -846,7 +899,7 @@ private fun Bubble(
                     Text(content.text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 40.sp, lineHeight = 50.sp))
                 } else {
                     content.link?.let { LinkCard(it, mine, onOptions) }
-                    MessageText(content.text, mine, onOptions)
+                    MessageText(content.text, mine, onOptions, query = query)
                 }
                 is Content.Person -> ContactContent(content.contact, mine, onOptions)
                 is Content.Unreadable, is Content.Erased -> Text(
@@ -857,8 +910,8 @@ private fun Bubble(
                 )
                 is Content.Notice, is Content.Call -> Unit // aparecem fora do balão
                 is Content.Audio -> AudioContent(content, mine, playback)
-                is Content.Photo -> PhotoContent(content, mine, onOptions) { onOpenPhoto(it, content.caption) }
-                is Content.Video -> VideoContent(content, mine, onOptions, onOpen)
+                is Content.Photo -> PhotoContent(content, mine, onOptions, query) { onOpenPhoto(it, content.caption) }
+                is Content.Video -> VideoContent(content, mine, onOptions, query, onOpen)
                 is Content.File -> FileContent(content, mine, onOptions, onOpen)
                 is Content.Sticker -> StickerContent(content, onOptions)
                 is Content.Gif -> GifContent(content, onOptions)
@@ -928,12 +981,12 @@ private fun Quote(reply: Reply, mine: Boolean, onOpen: (String) -> Unit) {
 @Composable
 private fun Composer(
     repository: ChatRepository,
+    state: TextFieldState,
     backdrop: Backdrop,
     recorder: AudioRecorder,
     onType: () -> Unit,
     onSend: (text: String, preview: Boolean) -> Unit,
     onSchedule: ((String) -> Unit)?,
-    clearWhen: Int,
     above: @Composable ColumnScope.() -> Unit,
     onAttach: () -> Unit,
     onRecord: () -> Unit,
@@ -944,9 +997,7 @@ private fun Composer(
     onPhoto: (FileDraft) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val state = rememberTextFieldState()
     val draft = state.text
-    LaunchedEffect(clearWhen) { if (clearWhen > 0) state.clearText() }
     LaunchedEffect(state) {
         snapshotFlow { state.text.toString() }.drop(1).collect { if (it.isNotBlank()) onType() }
     }
