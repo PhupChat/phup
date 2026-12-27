@@ -36,9 +36,9 @@ class ChatStoreTest {
     private fun chat(vararg messages: StoredMessage) =
         StoredChat("c1", UserDto("beto", "beto", "Beto"), openedAt = 5, messages = messages.toList())
 
-    private val hello = StoredMessage("m1", Kind.Text, true, "olá 👋 'aspas'", 10, serverId = 3, payload = byteArrayOf(0, -1, 7))
+    private val hello = StoredMessage("m1", Kind.Text, true, "olá 👋 'aspas'", 10, serverId = 3, payload = byteArrayOf(0, -1, 7), edited = true)
     private val photo = StoredMessage(
-        "m2", Kind.Photo, false, "", 20, author = "beto", file = StoredFile("f1", "chave", 40, 30), reactions = mapOf("ana" to "❤️"),
+        "m2", Kind.Photo, false, "", 20, author = "beto", file = StoredFile("f1", "chave", 40, 30), reactions = mapOf("ana" to "❤️"), forwarded = true,
     )
 
     @Test
@@ -71,6 +71,7 @@ class ChatStoreTest {
         assertEquals("f1", two.file?.id)
         assertEquals("beto", two.author)
         assertEquals("❤️", two.reactions["ana"])
+        assertEquals(listOf(true, false, false, true), listOf(one.edited, one.forwarded, two.edited, two.forwarded))
     }
 
     @Test

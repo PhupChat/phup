@@ -82,7 +82,7 @@ private fun PhupRoot(app: PhupApp, requestedChat: MutableStateFlow<String?>, req
         // Outra conta, outra navegação: nada da sessão anterior sobra na tela.
         is AccountState.Ready -> key(current) {
             NotificationPermission()
-            WithCallBar(app.calls) {
+            WithCallBar(app.calls, onOpen = { context.startActivity(CallActivity.show(context)) }) {
                 PhupNavigation(
                     current.repository, app.theme, requestedChat, requestedPerson, app.calls.ongoing,
                     onCall = startCall,

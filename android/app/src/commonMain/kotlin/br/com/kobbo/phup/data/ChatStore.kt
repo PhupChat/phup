@@ -150,7 +150,7 @@ class DatabaseChatStore(private val db: Database) : ChatStore {
     }
 
     private fun write(chatId: String, seq: Int, message: StoredMessage) = with(message) {
-        val extras = MessageExtras(reply, reactions, link).takeIf { reply != null || reactions.isNotEmpty() || link != null }
+        val extras = MessageExtras(reply, reactions, link, forwarded, edited).takeIf { it != MessageExtras() }
         db.run(
             "INSERT OR REPLACE INTO messages ($COLUMNS) VALUES (${COLUMNS.split(',').joinToString { "?" }})",
             chatId, seq.toLong(), key, kind.name, if (mine) 1L else 0L, text, sentAt, serverId,
@@ -176,6 +176,8 @@ class DatabaseChatStore(private val db: Database) : ChatStore {
             reply = extras?.reply,
             reactions = extras?.reactions.orEmpty(),
             link = extras?.link,
+            forwarded = extras?.forwarded == true,
+            edited = extras?.edited == true,
         )
     }
 

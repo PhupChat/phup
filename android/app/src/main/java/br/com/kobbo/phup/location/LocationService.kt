@@ -19,9 +19,7 @@ import br.com.kobbo.phup.PhupApp
 import br.com.kobbo.phup.R
 import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.LiveShare
-import br.com.kobbo.phup.data.Place
 import br.com.kobbo.phup.push.Notifier
-import java.io.IOException
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -43,11 +41,6 @@ import kotlinx.coroutines.launch
 
 private const val CHANNEL = "localizacao"
 private const val NOTIFICATION = 3
-private const val INTERVAL = 10_000L
-
-/** Parado, basta confirmar de vez em quando que a posição ainda vale. */
-private const val STILL_INTERVAL = 60_000L
-private const val MOVED = 8f
 
 fun hourOf(millis: Long): String = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("HH:mm"))
 
@@ -114,17 +107,7 @@ class LocationService : Service() {
         val end = shares.live().maxOfOrNull { it.until } ?: return@coroutineScope
         show(notification(repository, shares.live()))
         val updates = launch {
-            Locator(this@LocationService).updates(INTERVAL).collect { place ->
-                val last = sent
-                val still = last != null && place.distanceTo(last) < MOVED
-                if (still && place.at - last!!.at < STILL_INTERVAL) return@collect
-                try {
-                    repository.updateLocation(place)
-                    sent = place
-                } catch (_: IOException) {
-                    // sem rede: a próxima leitura leva a posição mais nova
-                }
-            }
+            Locator(this@LocationService).updates(LIVE_INTERVAL).collect { teller.tell(repository, it) }
         }
         while (System.currentTimeMillis() < end) {
             delay((end - System.currentTimeMillis()).coerceIn(1, 30_000))
@@ -133,7 +116,7 @@ class LocationService : Service() {
         updates.cancel()
     }
 
-    private var sent: Place? = null
+    private val teller = PlaceTeller()
 
     private fun finish() {
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)

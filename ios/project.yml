@@ -10,9 +10,13 @@ settings:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "1.4.0"
     CURRENT_PROJECT_VERSION: "1"
-    TARGETED_DEVICE_FAMILY: "1"
     EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
     ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+packages:
+  # O mesmo motor de chamadas do Android, já compilado para o iPhone.
+  WebRTC:
+    url: https://github.com/stasel/WebRTC.git
+    exactVersion: 159.0.0
 targets:
   Phup:
     type: application
@@ -24,6 +28,8 @@ targets:
         type: folder
       - path: ../crypto/target/swift/phup_crypto.swift
         optional: true
+    dependencies:
+      - package: WebRTC
     info:
       path: Phup/Info.plist
       properties:
@@ -34,14 +40,17 @@ targets:
         UILaunchScreen:
           UIColorName: ""
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # Sem isto, a chamada e a localização em tempo real parariam ao sair do app.
+        UIBackgroundModes: [audio, voip, location]
         # O botão da página phup.com.br/u/usuario.
         CFBundleURLTypes:
           - CFBundleURLName: br.com.kobbo.phup
             CFBundleURLSchemes: [phup]
         PhupServidor: https://phup.com.br
-        NSCameraUsageDescription: O Phup usa a câmera para as fotos e os vídeos que você mandar e para ler QR codes.
+        NSCameraUsageDescription: O Phup usa a câmera para as chamadas de vídeo, para as fotos e os vídeos que você mandar e para ler QR codes.
         NSContactsUsageDescription: O Phup usa os contatos para abrir ou guardar os que você pedir. A sua agenda não sai do iPhone.
-        NSMicrophoneUsageDescription: O Phup usa o microfone para gravar as suas mensagens de voz e o som dos seus vídeos.
+        NSLocationWhenInUseUsageDescription: O Phup lê a sua localização para mandar onde você está ou mostrar o caminho em tempo real a quem você escolher, até o tempo acabar.
+        NSMicrophoneUsageDescription: O Phup usa o microfone nas chamadas e para gravar as suas mensagens de voz e o som dos seus vídeos.
         NSPhotoLibraryAddUsageDescription: O Phup guarda na galeria as fotos e os vídeos que você pedir para salvar.
         # Só para falar com um servidor de teste neste computador.
         NSAppTransportSecurity:
@@ -51,6 +60,8 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: br.com.kobbo.phup
+        # Só iPhone. O XcodeGen põe o iPad em cada alvo, e a Apple recusa o envio.
+        TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         FRAMEWORK_SEARCH_PATHS: $(inherited) $(SRCROOT)/../android/app/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/../crypto/target/swift

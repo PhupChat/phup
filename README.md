@@ -29,6 +29,8 @@ App de conversas da Kobbo.
 - Chamadas de voz e vídeo são combinadas por mensagens cifradas, que levam a impressão digital das chaves do som e da imagem. Os dois vão cifrados (DTLS-SRTP) direto entre os dois aparelhos ou, quando a rede não deixa, pelo coturn, que os repassa sem conseguir ver nem ouvir. Se vão direto, cada aparelho conhece o endereço IP do outro.
 - Em uma chamada em grupo, cada par de aparelhos tem a própria conexão, cifrada como nas chamadas a dois, e nada passa por um servidor de mídia. Por isso cabem até 8 pessoas em voz e 4 com vídeo. As mensagens que combinam as conexões vão para o grupo inteiro: o aparelho de quem não entrou também as recebe, e nelas estão os endereços IP de quem entrou. O app não os mostra.
 - Apagar para todos é um pedido cifrado, que o app de quem recebeu cumpre. Quem já viu a mensagem pode ter guardado uma cópia.
+- Editar também é um pedido cifrado, e só vale para o que a própria pessoa escreveu. O app oferece isso por 15 minutos, e a mensagem fica marcada como editada nos dois lados. Quem está na versão 1.4 ou anterior recebe o texto novo como uma resposta à mensagem original.
+- Encaminhar cria uma mensagem nova, com a marca de encaminhada e sem dizer de quem ou de qual conversa ela veio. Um arquivo é cifrado de novo, com outra chave, e sobe outra vez.
 - As fotos são regravadas antes de sair, sem localização nem outros dados da câmera.
 - A conversa consigo não usa o servidor: fica só no aparelho e funciona sem internet.
 - Uma conta fica em um aparelho por vez. Entrar em outro encerra o anterior, avisa os contatos e reenvia o que ele não tinha recebido.

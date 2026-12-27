@@ -75,6 +75,12 @@ interface ChatRepository {
     /** Sem [chatId], para em todas. */
     fun stopSharing(chatId: String? = null)
 
+    /** Troca o texto de uma mensagem minha, aqui e nos outros aparelhos. */
+    fun edit(chatId: String, messageId: String, text: String)
+
+    /** Manda uma cópia a até [MAX_FORWARDS] conversas, sem contar de onde ela veio. */
+    fun forward(chatId: String, messageId: String, to: List<String>)
+
     /** Uma reação por pessoa em cada mensagem. `null` tira a minha. */
     fun react(chatId: String, messageId: String, emoji: String?)
     fun markRead(chatId: String)

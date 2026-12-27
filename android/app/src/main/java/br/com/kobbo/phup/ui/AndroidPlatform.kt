@@ -15,6 +15,7 @@ import androidx.core.content.edit
 import androidx.core.net.toUri
 import br.com.kobbo.phup.data.LocalStore
 import br.com.kobbo.phup.data.PhoneContact
+import br.com.kobbo.phup.data.Place
 import br.com.kobbo.phup.data.SharedContact
 import br.com.kobbo.phup.media.openFile
 import br.com.kobbo.phup.push.Notifier
@@ -48,6 +49,15 @@ private class AndroidPlatform(private val context: Context) : Platform {
     override fun openPage(path: String) = context.open(Intent(Intent.ACTION_VIEW, "$SITE/$path".toUri()))
 
     override fun openFile(path: String, name: String) = openFile(context, path, name)
+
+    override fun openRoute(place: Place) {
+        val point = "${place.latitude},${place.longitude}"
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, "geo:$point?q=$point".toUri()))
+        } catch (_: ActivityNotFoundException) {
+            toast("Nenhum app de mapas neste celular")
+        }
+    }
 
     override fun openPhoneContact(phone: PhoneContact) = openPhoneContact(context, phone)
 

@@ -20,7 +20,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.conflate
 
 /** Onde este aparelho está, pelo próprio Android. */
-class Locator(private val context: Context) {
+class Locator(private val context: Context) : PlaceReader {
     private val manager = context.getSystemService(LocationManager::class.java)
 
     private fun granted(permission: String) =
@@ -29,8 +29,8 @@ class Locator(private val context: Context) {
     private val precise get() = granted(Manifest.permission.ACCESS_FINE_LOCATION)
 
     /** A pessoa pode ter liberado só a localização aproximada. */
-    val allowed get() = precise || granted(Manifest.permission.ACCESS_COARSE_LOCATION)
-    val enabled get() = LocationManagerCompat.isLocationEnabled(manager)
+    override val allowed get() = precise || granted(Manifest.permission.ACCESS_COARSE_LOCATION)
+    override val enabled get() = LocationManagerCompat.isLocationEnabled(manager)
 
     private fun sources(): List<String> {
         val fused = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) LocationManager.FUSED_PROVIDER else null
@@ -41,9 +41,8 @@ class Locator(private val context: Context) {
         }
     }
 
-    /** Só chame com [allowed]. */
     @SuppressLint("MissingPermission")
-    fun updates(interval: Long): Flow<Place> = callbackFlow {
+    override fun updates(interval: Long): Flow<Place> = callbackFlow {
         var best: Place? = null
         fun offer(location: Location) {
             val place = location.toPlace()
@@ -76,7 +75,3 @@ class Locator(private val context: Context) {
         return Place(latitude, longitude, if (hasAccuracy()) accuracy else 0f, System.currentTimeMillis() - age)
     }
 }
-
-/** Distância em metros. */
-fun Place.distanceTo(other: Place): Float =
-    FloatArray(1).also { Location.distanceBetween(latitude, longitude, other.latitude, other.longitude, it) }[0]

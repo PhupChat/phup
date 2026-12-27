@@ -27,7 +27,9 @@ import br.com.kobbo.phup.data.FOREVER
 import br.com.kobbo.phup.data.ChatStore
 import br.com.kobbo.phup.data.ClaimDto
 import br.com.kobbo.phup.data.Content
+import br.com.kobbo.phup.data.Crypto
 import br.com.kobbo.phup.data.Delivery
+import br.com.kobbo.phup.data.EDIT_WINDOW
 import br.com.kobbo.phup.data.EnvelopeDto
 import br.com.kobbo.phup.data.EventDto
 import br.com.kobbo.phup.data.FileDraft
@@ -87,6 +89,11 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -2246,6 +2253,27 @@ class RemoteChatRepositoryTest {
     }
 
     @Test
+    fun `video encaminhado leva a miniatura e a legenda pode ser corrigida`() = runTest {
+        val (ana, beto) = phones()
+        ana.repository.sendFile(CHAT, video(byteArrayOf(9)), "Olha o mra")
+        runCurrent()
+        ana.repository.edit(CHAT, ana.messages.single().id, "Olha o mar")
+        advanceTimeBy(5_000)
+        assertEquals(listOf("Olha o mar"), beto.texts)
+        assertTrue(beto.messages.single().canForward)
+        val notes = beto.repository.openSelfChat()
+        beto.repository.forward(CHAT, beto.messages.single().id, listOf(notes))
+        runCurrent()
+        // Apagar a original não estraga a cópia.
+        beto.repository.eraseMessage(CHAT, beto.messages.single().id, everyone = false)
+        runCurrent()
+        val copy = beto.chat(notes).messages.single().content as Content.Video
+        assertEquals("Olha o mar", copy.caption)
+        assertEquals(listOf<Byte>(1, 2, 3), File(copy.poster!!).readBytes().toList())
+        assertEquals(listOf<Byte>(9), File((copy.file as MediaFile.Ready).path).readBytes().toList())
+    }
+
+    @Test
     fun `video sem miniatura e com legenda enorme tambem chega`() = runTest {
         val (ana, beto) = phones()
         val caption = "é".repeat(1_000)
@@ -2625,5 +2653,206 @@ class RemoteChatRepositoryTest {
         // O som escolhido só existe no outro celular.
         assertEquals(chosen.copy(sound = null), novo.chat(CHAT).alerts)
         assertEquals(AlertSettings(), novo.repository.alertSettings.value)
+    }
+
+    private fun Phone.id(text: String, chat: String = CHAT) = chat(chat).messages.first { it.content.summary() == text }.id
+
+    /** O que está na fila para esta pessoa, aberto com as chaves dela, como qualquer versão do app o veria. */
+    private fun Phone.waiting(): List<JsonObject> {
+        val saved = store.load()
+        val device = Crypto.loadDevice(saved.crypto)
+        val chat = saved.chats.single { it.id == CHAT }
+        return server.queue.filter { it.chatId == CHAT && it.id > chat.syncedId && it.kind == "message" }.map {
+            Json.parseToJsonElement(device.decrypt(chat.groups.getValue(it.generation), it.payload).plaintext.decodeToString()).jsonObject
+        }
+    }
+
+    @Test
+    fun `mensagem editada muda dos dois lados e nao acorda ninguem`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("te vejo as 8")
+        runCurrent()
+        val id = ana.id("te vejo as 8")
+        beto.repository.send(CHAT, "combinado", replyTo = id)
+        runCurrent()
+        val wakes = server.wakes
+        beto.repository.edit(CHAT, id, "nunca disse isso") // só quem escreveu pode
+        ana.repository.edit(CHAT, id, "  ")
+        ana.repository.edit(CHAT, id, "te vejo as 8")
+        runCurrent()
+        for (phone in listOf(ana, beto)) assertFalse(phone.messages.first().edited)
+        ana.repository.edit(CHAT, id, "te vejo as 9 ")
+        runCurrent()
+
+        for (phone in listOf(ana, beto)) {
+            assertEquals(listOf("te vejo as 9", "combinado"), phone.texts)
+            assertEquals(listOf(true, false), phone.messages.map { it.edited })
+            assertEquals("te vejo as 9", phone.messages.last().replyTo!!.text)
+        }
+        assertEquals(1, beto.chat(CHAT).unread)
+        assertEquals(wakes, server.wakes)
+        assertTrue(server.everything.none { "vejo" in String(it.payload, Charsets.ISO_8859_1) })
+        assertTrue(ana.messages.first().canEdit(1_000_000_000L + currentTime))
+        assertFalse(ana.messages.first().canEdit(1_000_000_000L + currentTime + EDIT_WINDOW))
+        assertFalse(beto.messages.first().canEdit(1_000_000_000L + currentTime))
+    }
+
+    @Test
+    fun `edicao sem rede sai uma vez so`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("um")
+        runCurrent()
+        ana.api.drop()
+        ana.say("dois")
+        ana.say("tres")
+        runCurrent()
+        val before = server.everything.size
+        // A segunda já foi cifrada e pode ter saído. A terceira, não: ninguém precisa saber da correção.
+        ana.repository.edit(CHAT, ana.id("dois"), "2")
+        ana.repository.edit(CHAT, ana.id("tres"), "3")
+        ana.repository.edit(CHAT, ana.id("um"), "primeira")
+        runCurrent()
+        ana.repository.edit(CHAT, ana.id("primeira"), "1")
+        runCurrent()
+        ana.api.online = true
+        advanceTimeBy(60_000)
+        for (phone in listOf(ana, beto)) {
+            assertEquals(listOf("1", "2", "3"), phone.texts)
+            assertEquals(listOf(true, true, false), phone.messages.map { it.edited })
+        }
+        // As duas mensagens que faltavam e as duas correções que valem.
+        assertEquals(before + 4, server.everything.size)
+    }
+
+    @Test
+    fun `versao antiga ve a correcao como resposta e apagar leva as duas`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("endereco errado")
+        runCurrent()
+        beto.api.drop()
+        val id = ana.id("endereco errado")
+        ana.repository.edit(CHAT, id, "endereco certo")
+        runCurrent()
+        val edit = beto.waiting().single()
+        fun JsonObject.text(name: String) = get(name)?.jsonPrimitive?.contentOrNull
+        // Sem "event", que as versões antigas ignorariam: elas mostram o texto, citando a mensagem original.
+        assertEquals(null, edit.text("event"))
+        assertEquals("✏️ Mensagem editada:\nendereco certo", edit.text("text"))
+        assertEquals(id, edit.getValue("reply").jsonObject.text("id"))
+
+        ana.repository.eraseMessage(CHAT, id, everyone = true)
+        runCurrent()
+        val erased = beto.waiting().filter { it.text("event") == "erase" }.map { it.text("target") }
+        assertEquals(setOf(id, edit.text("id")), erased.toSet())
+        beto.api.online = true
+        advanceTimeBy(60_000)
+        for (phone in listOf(ana, beto)) assertEquals(listOf<Content>(Content.Erased), phone.messages.map { it.content })
+        assertTrue(ana.store.load().chats.single().messages.none { "endereco" in it.text || "endereco" in it.reply?.text.orEmpty() })
+    }
+
+    @Test
+    fun `editar tira a previa do link que saiu do texto`() = runTest {
+        val (ana, beto) = phones()
+        val picture = linkPicture(100)
+        ana.page = { LinkPreview(it, "Título", picture = picture.path) }
+        ana.say("https://a.com")
+        runCurrent()
+        val id = ana.messages.single().id
+        val kept = listOf(ana, beto).map { File(it.messages.single().link()!!.picture!!) }
+        ana.repository.edit(CHAT, id, "veja https://a.com")
+        runCurrent()
+        for (phone in listOf(ana, beto)) assertEquals("Título", phone.messages.single().link()!!.title)
+        ana.repository.edit(CHAT, id, "deixa")
+        runCurrent()
+        for (phone in listOf(ana, beto)) assertEquals(Content.Text("deixa"), phone.messages.single().content)
+        assertTrue(kept.none { it.exists() })
+    }
+
+    @Test
+    fun `no grupo a edicao chega a todos e a legenda tambem muda`() = runTest {
+        val (ana, others, id) = group("beto", "caio")
+        ana.repository.sendFile(id, photo("praia"), "Olha so")
+        advanceTimeBy(30_000)
+        ana.repository.edit(id, ana.id("Olha so", id), "Olha só")
+        advanceTimeBy(30_000)
+        for (phone in others.values + ana) {
+            val message = phone.chat(id).messages.last()
+            assertEquals("Olha só", (message.content as Content.Photo).caption)
+            assertTrue(message.edited)
+        }
+    }
+
+    @Test
+    fun `encaminhar leva o conteudo sem dizer de onde veio`() = runTest {
+        val (ana, others, id) = group("beto")
+        val beto = others.getValue("beto")
+        val picture = linkPicture(100)
+        beto.page = { LinkPreview(it, "Título", picture = picture.path) }
+        beto.say("segredo https://a.com")
+        beto.repository.sendFile(CHAT, photo("praia"), "Olha")
+        beto.repository.sendContact(CHAT, SharedContact("Rita", listOf("11 99999-0000")))
+        advanceTimeBy(30_000)
+        val self = ana.repository.openSelfChat()
+        runCurrent()
+        val uploads = server.uploads
+        for (message in ana.messages) ana.repository.forward(CHAT, message.id, listOf(id, self, id))
+        advanceTimeBy(30_000)
+
+        for ((phone, chat) in listOf(ana to id, beto to id, ana to self)) {
+            val copies = phone.chat(chat).messages.filter { it.forwarded }
+            assertEquals(3, copies.size)
+            val link = copies.firstNotNullOf { (it.content as? Content.Text)?.link }
+            assertTrue(File(link.picture!!).exists())
+            val file = copies.firstNotNullOf { (it.content as? Content.Photo)?.file } as MediaFile.Ready
+            assertEquals("praia", File(file.path).readText())
+            assertTrue(copies.any { it.content is Content.Person })
+            assertTrue(copies.all { it.replyTo == null && !it.canEdit(it.sentAt) })
+        }
+        assertEquals(uploads + 1, server.uploads) // a conversa consigo não passa pelo servidor
+        assertEquals(ana.repository.me.value.name, beto.chat(id).messages.last { it.forwarded }.author?.lowercase())
+        assertTrue(ana.messages.none { it.forwarded })
+
+        // A cópia não depende da original.
+        beto.repository.eraseMessage(CHAT, beto.id("Olha"), everyone = true)
+        advanceTimeBy(30_000)
+        val copy = ana.chat(self).messages.firstNotNullOf { (it.content as? Content.Photo)?.file } as MediaFile.Ready
+        assertTrue(File(copy.path).exists())
+    }
+
+    @Test
+    fun `localizacao em tempo real e mensagem apagada nao se encaminham`() = runTest {
+        val (ana, _) = phones()
+        val place = Place(-23.5, -46.6, 5f, 1_000_000_000L)
+        ana.repository.sendLocation(CHAT, place, liveFor = 900_000)
+        runCurrent()
+        ana.repository.sendLocation(CHAT, place)
+        runCurrent()
+        ana.say("oi")
+        runCurrent()
+        ana.repository.eraseMessage(CHAT, ana.id("oi"), everyone = true)
+        val self = ana.repository.openSelfChat()
+        runCurrent()
+        for (message in ana.messages) ana.repository.forward(CHAT, message.id, listOf(self))
+        runCurrent()
+        assertEquals(listOf(false, true, false), ana.messages.map { it.canForward })
+        assertEquals(place, (ana.chat(self).messages.single().content as Content.Location).place)
+    }
+
+    @Test
+    fun `encaminhada e editada voltam do backup`() = runTest {
+        val (ana, _) = phones()
+        ana.say("oi")
+        runCurrent()
+        ana.repository.edit(CHAT, ana.id("oi"), "olá")
+        ana.repository.forward(CHAT, ana.id("oi"), listOf(CHAT))
+        runCurrent()
+        ana.repository.enableBackup(password)
+        val novo = Phone(this, server, "ana", "a2")
+        runCurrent()
+        novo.store.restoring = true
+        assertTrue(novo.repository.restoreBackup(password))
+        runCurrent()
+        assertEquals(listOf("olá", "olá"), novo.texts)
+        assertEquals(listOf(true to false, false to true), novo.messages.map { it.edited to it.forwarded })
     }
 }

@@ -153,7 +153,42 @@ data class Message(
     val reactions: List<Reaction> = emptyList(),
     val day: String = "Hoje",
     val sentAt: Long = 0,
-)
+    /** Veio de outra conversa. De qual, ninguém fica sabendo. */
+    val forwarded: Boolean = false,
+    /** O texto mudou depois do envio. */
+    val edited: Boolean = false,
+) {
+    /** O que dá para corrigir: o texto ou a legenda de uma foto ou de um vídeo. */
+    val editableText
+        get() = when (content) {
+            is Content.Text -> content.text
+            is Content.Photo -> content.caption
+            is Content.Video -> content.caption
+            else -> ""
+        }
+
+    fun canEdit(now: Long) = mine && !forwarded && delivery != Delivery.Failed && editableText.isNotBlank() && now - sentAt < EDIT_WINDOW
+
+    /** Um arquivo que não está neste aparelho não tem como seguir, e a localização em tempo real é só para quem a recebeu. */
+    val canForward
+        get() = when (content) {
+            is Content.Text, is Content.Person -> true
+            is Content.Photo -> content.file is MediaFile.Ready
+            is Content.Audio -> content.file is MediaFile.Ready
+            is Content.Video -> content.file is MediaFile.Ready
+            is Content.File -> content.file is MediaFile.Ready
+            is Content.Sticker -> content.file is MediaFile.Ready
+            is Content.Gif -> content.file is MediaFile.Ready || content.file is MediaFile.Remote
+            is Content.Location -> !content.shared
+            is Content.Notice, is Content.Unreadable, is Content.Erased, is Content.Call -> false
+        }
+}
+
+/** Por quanto tempo dá para corrigir uma mensagem. Depois disso, ninguém reescreve a conversa. */
+const val EDIT_WINDOW = 15 * 60_000L
+
+/** Para quantas conversas uma mensagem vai de uma vez. O limite atrapalha correntes e golpes. */
+const val MAX_FORWARDS = 5
 
 data class Reply(
     val author: String,

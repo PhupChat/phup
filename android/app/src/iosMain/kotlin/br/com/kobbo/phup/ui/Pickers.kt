@@ -1,28 +1,20 @@
 package br.com.kobbo.phup.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
-import br.com.kobbo.phup.data.ChatRepository
-import br.com.kobbo.phup.data.Contact
-import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.FileType
 import br.com.kobbo.phup.data.LocalFile
 import br.com.kobbo.phup.data.PhoneContact
-import br.com.kobbo.phup.data.Place
 import br.com.kobbo.phup.data.SharedContact
 import br.com.kobbo.phup.data.diskDispatcher
 import br.com.kobbo.phup.data.newId
@@ -216,29 +208,6 @@ private suspend fun readForSticker(chosen: Chosen): ImageBitmap? {
     }
     val photo = toDraft(chosen, PHOTO_SIDE, gifs = false)
     return open(photo.source)?.toComposeImageBitmap().also { deleteFile(photo.source) }
-}
-
-@Composable
-actual fun LocationSheet(to: Contact, onDismiss: () -> Unit, onSend: (Place, liveFor: Long?) -> Unit) {
-    LaunchedEffect(Unit) {
-        IosPlatform.notReady()
-        onDismiss()
-    }
-}
-
-/** O mapa daqui ainda não foi ligado: o lugar abre no app Mapas. */
-@Composable
-actual fun MapScreen(repository: ChatRepository, chatId: String, messageId: String, onBack: () -> Unit) {
-    LaunchedEffect(Unit) {
-        val message = repository.chats.value.find { it.contact.id == chatId }?.messages?.find { it.id == messageId }
-        (message?.content as? Content.Location)?.place?.let { IosPlatform.open("https://maps.apple.com/?q=${it.latitude},${it.longitude}") }
-        onBack()
-    }
-}
-
-@Composable
-actual fun MapPicture(place: Place, person: Contact?, modifier: Modifier) {
-    Box(modifier.background(PhupColors.Note), contentAlignment = Alignment.Center) { MapMarker(person) }
 }
 
 @Composable
