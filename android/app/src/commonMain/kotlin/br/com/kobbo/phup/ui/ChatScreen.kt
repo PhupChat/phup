@@ -111,6 +111,7 @@ import br.com.kobbo.phup.media.deleteFile
 import br.com.kobbo.phup.media.rememberMicrophone
 import br.com.kobbo.phup.media.rememberSaveFile
 import br.com.kobbo.phup.media.rememberSavePhoto
+import br.com.kobbo.phup.media.rememberSaveVideo
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -204,6 +205,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
         recorder.stop()
     }
     var viewing by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var watching by rememberSaveable { mutableStateOf<String?>(null) }
     var preview by remember { mutableStateOf<FileDraft?>(null) }
     var replyingTo by rememberSaveable { mutableStateOf<String?>(null) }
     var reactionsOf by rememberSaveable { mutableStateOf<String?>(null) }
@@ -239,6 +241,10 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
             }
         },
         gifs = true,
+        onVideo = {
+            playback.pause()
+            preview = it
+        },
         onPhoto = { preview = it },
     )
     if (locating) {
@@ -311,10 +317,14 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                                     marker = chat.contactOf(message, me),
                                     onOpen = {
                                         val attachment = content as? Content.File
-                                        val file = attachment?.file
+                                        val file = attachment?.file ?: (content as? Content.Video)?.file
                                         when {
                                             content is Content.Location -> onMap(message.id)
-                                            file is MediaFile.Ready -> platform.openFile(file.path, attachment.name)
+                                            content is Content.Video && file is MediaFile.Ready -> {
+                                                playback.pause()
+                                                watching = message.id
+                                            }
+                                            file is MediaFile.Ready -> platform.openFile(file.path, attachment!!.name)
                                             file == MediaFile.Waiting -> repository.download(chatId, message.id)
                                         }
                                     },
@@ -422,6 +432,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
         preview?.let { photo ->
             PhotoPreview(
                 photo,
+                sendLabel = if (photo.type == FileType.Video) "Enviar vídeo" else "Enviar foto",
                 onCancel = {
                     deleteFile(photo.source)
                     preview = null
@@ -472,6 +483,9 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
             ScheduledSheet(scheduled, { showingScheduled = false }, repository::sendScheduledNow, repository::cancelScheduled)
         }
         viewing?.let { (path, caption) -> PhotoViewer(path, caption) { viewing = null } }
+        (chat.messages.find { it.id == watching }?.content as? Content.Video)?.let { video ->
+            (video.file as? MediaFile.Ready)?.let { VideoViewer(it.path, video.caption) { watching = null } }
+        }
     }
     if (unblocking) BlockDialog(chat.contact, repository) { unblocking = false }
     chat.messages.find { it.id == reporting }?.let { message ->
@@ -483,7 +497,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
 }
 
 private val Content.isReportable
-    get() = this is Content.Text || this is Content.Photo || this is Content.Audio || this is Content.File || this is Content.Location ||
+    get() = this is Content.Text || this is Content.Photo || this is Content.Video || this is Content.Audio || this is Content.File || this is Content.Location ||
         this is Content.Sticker || this is Content.Gif || this is Content.Person
 
 /** Já chegou ao servidor e ainda tem conteúdo: dá para citar e reagir. */
@@ -528,10 +542,12 @@ private fun MessageOptions(
 ) {
     val platform = rememberPlatform()
     val save = rememberSavePhoto()
+    val saveVideo = rememberSaveVideo()
     val content = message.content
     val text = when (content) {
         is Content.Text -> content.text
         is Content.Photo -> content.caption
+        is Content.Video -> content.caption
         is Content.Person -> content.contact.phones.joinToString("\n")
         else -> ""
     }
@@ -556,6 +572,10 @@ private fun MessageOptions(
             val file = (content as? Content.Photo)?.file
             if (file is MediaFile.Ready) {
                 ActionRow(PhupIcons.Download, "Salvar na galeria") { save(file.path) }
+            }
+            val video = (content as? Content.Video)?.file
+            if (video is MediaFile.Ready) {
+                ActionRow(PhupIcons.Download, "Salvar na galeria") { saveVideo(video.path) }
             }
             val attachment = (content as? Content.File)?.file
             if (content is Content.File && attachment is MediaFile.Ready) {
@@ -774,7 +794,7 @@ private fun Bubble(
 ) {
     val mine = message.mine
     val content = message.content
-    val framed = content is Content.Photo || content is Content.Location || content is Content.Gif
+    val framed = content is Content.Photo || content is Content.Video || content is Content.Location || content is Content.Gif
     val loose = content is Content.Sticker
     val emojis = rememberEmojis()
     val big = remember(content, emojis) { if (content is Content.Text) Emojis.countOnly(content.text) in 1..3 else false }
@@ -838,6 +858,7 @@ private fun Bubble(
                 is Content.Notice, is Content.Call -> Unit // aparecem fora do balão
                 is Content.Audio -> AudioContent(content, mine, playback)
                 is Content.Photo -> PhotoContent(content, mine, onOptions) { onOpenPhoto(it, content.caption) }
+                is Content.Video -> VideoContent(content, mine, onOptions, onOpen)
                 is Content.File -> FileContent(content, mine, onOptions, onOpen)
                 is Content.Sticker -> StickerContent(content, onOptions)
                 is Content.Gif -> GifContent(content, onOptions)

@@ -81,7 +81,7 @@ expect fun SystemBars(palette: Palette)
 @Composable
 expect fun LightStatusBarIcons()
 
-/** Escolhe uma foto na galeria ou na câmera e a entrega já reduzida. */
+/** Escolhe uma foto na galeria ou na câmera e a entrega já reduzida. Com [onVideo], vídeos também. */
 @Composable
 expect fun PhotoSourceSheet(
     open: Boolean,
@@ -93,6 +93,7 @@ expect fun PhotoSourceSheet(
     gifs: Boolean = false,
     /** O lado maior da foto entregue, em pontos. */
     side: Int = PHOTO_SIDE,
+    onVideo: ((FileDraft) -> Unit)? = null,
     onPhoto: (FileDraft) -> Unit,
 )
 

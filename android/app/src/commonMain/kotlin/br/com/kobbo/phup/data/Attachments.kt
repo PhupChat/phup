@@ -13,6 +13,18 @@ const val MAX_AUTO_DOWNLOAD = 10L * 1024 * 1024
 
 const val MAX_LIVE = 8 * 60 * 60 * 1_000L
 
+/** O nome de todo vídeo guardado. A extensão é a que os tocadores esperam. */
+const val VIDEO_NAME = "Vídeo.mp4"
+
+/**
+ * O nome que o vídeo leva na mensagem. As versões até a 1.4 o mostram como um arquivo e não conhecem
+ * a legenda, então ela vai no nome.
+ */
+fun videoFileName(caption: String): String {
+    val words = caption.replace('/', ' ').replace('\\', ' ').split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+    return if (words.isEmpty()) VIDEO_NAME else safeFileName("$words.mp4")
+}
+
 fun partsOf(size: Long) = ((size + FILE_PART - 1) / FILE_PART).toInt().coerceAtLeast(1)
 
 /**

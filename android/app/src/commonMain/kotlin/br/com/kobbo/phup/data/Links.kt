@@ -50,6 +50,7 @@ fun Chat.sharedLinks(): List<SharedLink> = messages.asReversed().flatMap { messa
     val text = when (content) {
         is Content.Text -> content.text
         is Content.Photo -> content.caption
+        is Content.Video -> content.caption
         else -> ""
     }
     findLinks(text).distinctBy { it.url }.map { SharedLink(message, it.url, preview?.takeIf { shown -> shown.url == it.url }) }

@@ -72,6 +72,7 @@ android {
         // No GitHub, o número sobe sozinho a cada execução.
         versionCode = System.getenv("PHUP_VERSION_CODE")?.toInt() ?: 23
         versionName = "1.4.0"
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         // Os mesmos processadores da criptografia.
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
         buildConfigField("String", "API_URL", "\"$apiUrl\"")
@@ -147,12 +148,25 @@ kotlin {
         }
         androidUnitTest { kotlin.srcDir("src/test/java") }
         commonTest.dependencies { implementation(kotlin("test")) }
+        androidInstrumentedTest.dependencies {
+            implementation(libs.test.runner)
+            implementation(libs.test.junit)
+            implementation(libs.test.compose)
+        }
     }
 }
 
 // Sem isto, o Kotlin multiplataforma procura os manifestos em src/androidMain e src/androidDebug.
 android.sourceSets["main"].manifest.srcFile("src/main/AndroidManifest.xml")
 android.sourceSets["debug"].manifest.srcFile("src/debug/AndroidManifest.xml")
+
+// O vídeo dos testes, o mesmo nos dois celulares.
+val testVideos = file("src/commonTest/arquivos")
+android.sourceSets["androidTest"].assets.srcDir(testVideos)
+tasks.withType<org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest>().configureEach {
+    // O simulador entrega ao teste o que começa com SIMCTL_CHILD_, sem esse começo.
+    environment("SIMCTL_CHILD_PHUP_VIDEO", testVideos.resolve("praia.mov").path)
+}
 
 compose.resources {
     packageOfResClass = "br.com.kobbo.phup.res"
@@ -179,10 +193,17 @@ dependencies {
     implementation(libs.camera.lifecycle)
     implementation(libs.camera.view)
     implementation(libs.zxing)
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.ui)
+    implementation(libs.media3.transformer)
+    implementation(libs.media3.effect)
+    implementation(libs.media3.muxer)
     // O Firebase pede uma versão antiga, que não convive com as perguntas de permissão.
     constraints { implementation("androidx.fragment:fragment:1.8.9") }
 
     implementation(variantOf(libs.jna) { artifactType("aar") })
+
+    debugImplementation(libs.test.compose.manifest)
 
     testImplementation(libs.jna)
     testImplementation(libs.junit)

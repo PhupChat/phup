@@ -41,8 +41,8 @@ targets:
         PhupServidor: https://phup.com.br
         NSCameraUsageDescription: O Phup usa a câmera para as fotos e os vídeos que você mandar e para ler QR codes.
         NSContactsUsageDescription: O Phup usa os contatos para abrir ou guardar os que você pedir. A sua agenda não sai do iPhone.
-        NSMicrophoneUsageDescription: O Phup usa o microfone para gravar as suas mensagens de voz.
-        NSPhotoLibraryAddUsageDescription: O Phup guarda na galeria as fotos que você pedir para salvar.
+        NSMicrophoneUsageDescription: O Phup usa o microfone para gravar as suas mensagens de voz e o som dos seus vídeos.
+        NSPhotoLibraryAddUsageDescription: O Phup guarda na galeria as fotos e os vídeos que você pedir para salvar.
         # Só para falar com um servidor de teste neste computador.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true

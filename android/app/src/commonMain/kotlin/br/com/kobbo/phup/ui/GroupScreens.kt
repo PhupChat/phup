@@ -177,7 +177,7 @@ fun GroupInfoScreen(
     var leaving by rememberSaveable { mutableStateOf(false) }
     var selectedId by rememberSaveable { mutableStateOf<String?>(null) }
 
-    var viewing by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var viewing by remember { mutableStateOf<SharedPicture?>(null) }
     GroupPage("Grupo", onBack) {
         Column(
             Modifier.verticalScroll(rememberScrollState()).navigationBarsPadding().padding(horizontal = 12.dp),
@@ -222,7 +222,7 @@ fun GroupInfoScreen(
                     group.members.forEach { member -> MemberRow(member) { selectedId = member.id } }
                 }
             }
-            SharedPhotos(chat) { path, caption -> viewing = path to caption }
+            SharedPhotos(chat) { viewing = it }
             SharedLinks(chat)
             if (!group.left) {
                 Column(Modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp)) {
@@ -239,7 +239,7 @@ fun GroupInfoScreen(
         }
     }
 
-    viewing?.let { (path, caption) -> PhotoViewer(path, caption) { viewing = null } }
+    viewing?.let { SharedPictureViewer(it) { viewing = null } }
     if (renaming) {
         RenameDialog(chat.contact.name, onDismiss = { renaming = false }) {
             renaming = false

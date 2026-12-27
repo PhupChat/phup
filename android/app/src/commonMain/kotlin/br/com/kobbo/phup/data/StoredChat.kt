@@ -209,6 +209,10 @@ data class StoredFile(
     val received: Long = 0,
     /** Se for para baixar sem esperar a pessoa pedir. */
     val wanted: Boolean = true,
+    /** Um arquivo que toca na conversa. A legenda fica no texto da mensagem. */
+    val video: Boolean = false,
+    /** A miniatura do vídeo está neste aparelho. */
+    val poster: Boolean = false,
 )
 
 /** Foto de uma pessoa ou de um grupo. Sem [file], ela foi removida. */

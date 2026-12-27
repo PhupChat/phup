@@ -81,7 +81,7 @@ private const val COLUMNS = 3
 private const val FIRST_PHOTOS = 2 * COLUMNS
 
 private enum class Shelf(val label: String, val empty: String) {
-    Photos("Fotos", "Nenhuma foto nesta conversa ainda."),
+    Photos("Mídia", "Nenhuma foto ou vídeo nesta conversa ainda."),
     Audios("Áudios", "Nenhum áudio nesta conversa ainda."),
     Links("Links", "Nenhum link nesta conversa ainda."),
     Files("Arquivos", "Nenhum arquivo nesta conversa ainda."),
@@ -111,7 +111,7 @@ fun ContactScreen(
     var unlinking by rememberSaveable { mutableStateOf(false) }
     val link = rememberLinkContact { repository.linkPhoneContact(chatId, it) }
     val platform = rememberPlatform()
-    var viewing by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var viewing by remember { mutableStateOf<SharedPicture?>(null) }
     val inCommon = if (contact.username == null) {
         emptyList()
     } else {
@@ -141,7 +141,7 @@ fun ContactScreen(
             ),
         ) {
             item {
-                Cover(contact, seal, onCall) { contact.photo?.let { viewing = it to "" } }
+                Cover(contact, seal, onCall) { contact.photo?.let { viewing = SharedPicture(it, "") } }
             }
             item {
                 Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 14.dp)) {
@@ -164,7 +164,10 @@ fun ContactScreen(
                 Shelf.Photos -> {
                     if (photos.isEmpty()) item { EmptyShelf(shelf) }
                     items(photos.chunked(3).withIndex().toList()) { (index, group) ->
-                        PhotoGroup(group, mirrored = index % 2 == 1) { path, caption -> viewing = path to caption }
+                        PhotoGroup(group, mirrored = index % 2 == 1) {
+                            playback.pause()
+                            viewing = it
+                        }
                     }
                 }
                 Shelf.Audios -> {
@@ -223,7 +226,7 @@ fun ContactScreen(
             }
             FloatingButton(PhupIcons.More, "Mais opções") { showingOptions = true }
         }
-        viewing?.let { (path, caption) -> PhotoViewer(path, caption) { viewing = null } }
+        viewing?.let { SharedPictureViewer(it) { viewing = null } }
     }
     if (showingOptions) {
         ModalBottomSheet(onDismissRequest = { showingOptions = false }, containerColor = Color.White) {
@@ -395,10 +398,10 @@ private fun ShelfRow(message: Message, contact: Contact, content: @Composable ()
 
 /** Três fotos: uma alta e duas empilhadas, alternando o lado. As que sobram dividem a linha. */
 @Composable
-private fun PhotoGroup(photos: List<Pair<String, String>>, mirrored: Boolean, onOpen: (path: String, caption: String) -> Unit) {
+private fun PhotoGroup(photos: List<SharedPicture>, mirrored: Boolean, onOpen: (SharedPicture) -> Unit) {
     val row = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 8.dp)
     @Composable
-    fun Photo(photo: Pair<String, String>, modifier: Modifier) = Thumbnail(photo.first, photo.second, modifier, 22.dp) { onOpen(photo.first, photo.second) }
+    fun Photo(photo: SharedPicture, modifier: Modifier) = Thumbnail(photo, modifier, 22.dp) { onOpen(photo) }
     if (photos.size < 3) {
         Row(row, horizontalArrangement = Arrangement.spacedBy(8.dp)) { photos.forEach { Photo(it, Modifier.weight(1f).aspectRatio(if (photos.size == 1) 1.8f else 1f)) } }
         return
@@ -434,45 +437,76 @@ private fun GroupRow(group: Chat, onClick: () -> Unit) {
     }
 }
 
-/** Fotos da conversa que ainda estão neste aparelho, da mais nova para a mais antiga. */
-private fun sharedPhotos(chat: Chat): List<Pair<String, String>> = chat.messages.asReversed().mapNotNull { message ->
-    val photo = message.content as? Content.Photo
-    (photo?.file as? MediaFile.Ready)?.let { it.path to photo.caption }
+/** Uma foto ou, com [video], um vídeo. */
+data class SharedPicture(
+    /** Caminho da foto ou da miniatura do vídeo, se houver. */
+    val picture: String?,
+    val caption: String,
+    val video: String? = null,
+)
+
+/** Fotos e vídeos da conversa que ainda estão neste aparelho, do mais novo para o mais antigo. */
+private fun sharedPhotos(chat: Chat): List<SharedPicture> = chat.messages.asReversed().mapNotNull { message ->
+    when (val content = message.content) {
+        is Content.Photo -> (content.file as? MediaFile.Ready)?.let { SharedPicture(it.path, content.caption) }
+        is Content.Video -> (content.file as? MediaFile.Ready)?.let { SharedPicture(content.poster, content.caption, it.path) }
+        else -> null
+    }
 }
 
 @Composable
-fun SharedPhotos(chat: Chat, onOpen: (path: String, caption: String) -> Unit) {
+fun SharedPictureViewer(shown: SharedPicture, onClose: () -> Unit) {
+    if (shown.video != null) VideoViewer(shown.video, shown.caption, onClose) else PhotoViewer(shown.picture!!, shown.caption, onClose)
+}
+
+private fun count(photos: List<SharedPicture>): String {
+    val videos = photos.count { it.video != null }
+    fun some(size: Int, name: String) = if (size == 0) null else "$size $name${if (size == 1) "" else "s"}"
+    return listOfNotNull(some(photos.size - videos, "foto"), some(videos, "vídeo")).joinToString(" e ")
+}
+
+@Composable
+fun SharedPhotos(chat: Chat, onOpen: (SharedPicture) -> Unit) {
     val photos = remember(chat.messages) { sharedPhotos(chat) }
     var shown by rememberSaveable { mutableIntStateOf(FIRST_PHOTOS) }
     if (photos.isEmpty()) return
     Column {
-        SectionTitle(if (photos.size == 1) "1 foto" else "${photos.size} fotos")
+        SectionTitle(count(photos))
         Column(
             Modifier.clip(CardShape).background(PhupColors.Card).padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             photos.take(shown).chunked(COLUMNS).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    row.forEach { (path, caption) -> Thumbnail(path, caption, Modifier.weight(1f).aspectRatio(1f)) { onOpen(path, caption) } }
+                    row.forEach { Thumbnail(it, Modifier.weight(1f).aspectRatio(1f)) { onOpen(it) } }
                     repeat(COLUMNS - row.size) { Box(Modifier.weight(1f)) }
                 }
             }
             if (photos.size > shown) {
-                TextButton({ shown += 10 * COLUMNS }, Modifier.align(Alignment.CenterHorizontally)) { Text("Ver mais fotos") }
+                TextButton({ shown += 10 * COLUMNS }, Modifier.align(Alignment.CenterHorizontally)) { Text("Ver mais") }
             }
         }
     }
 }
 
 @Composable
-private fun Thumbnail(path: String, caption: String, modifier: Modifier, corner: Dp = 12.dp, onClick: () -> Unit) {
-    val image by rememberPhoto(path, 400)
+private fun Thumbnail(shown: SharedPicture, modifier: Modifier, corner: Dp = 12.dp, onClick: () -> Unit) {
+    val isVideo = shown.video != null
     Box(
         modifier
             .clip(RoundedCornerShape(corner))
-            .background(PhupColors.Note)
-            .clickable(onClickLabel = "Ver foto", onClick = onClick),
+            .background(if (isVideo) PhupColors.Ink else PhupColors.Note)
+            .clickable(onClickLabel = if (isVideo) "Ver vídeo" else "Ver foto", onClick = onClick),
+        contentAlignment = Alignment.Center,
     ) {
-        image?.let { Image(it, caption.ifBlank { "Foto" }, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        shown.picture?.let { path ->
+            val image by rememberPhoto(path, 400)
+            image?.let { Image(it, shown.caption.ifBlank { if (isVideo) "Vídeo" else "Foto" }, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+        }
+        if (isVideo) {
+            Box(Modifier.size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.55f)), contentAlignment = Alignment.Center) {
+                Icon(PhupIcons.Play, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+            }
+        }
     }
 }

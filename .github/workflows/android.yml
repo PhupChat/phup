@@ -69,6 +69,54 @@ jobs:
           path: android/app/build/outputs/bundle/release/app-release.aab
           if-no-files-found: error
 
+  # O que só dá para conferir em um Android de verdade, como reduzir e tocar um vídeo.
+  emulador:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crypto
+      - name: Preparar o Rust para Android
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Compilar os testes
+        working-directory: android
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug assembleDebugAndroidTest --console=plain 2>&1 | tee build.log
+      - name: Liberar o acelerador do emulador
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swangle_indirect -noaudio -no-boot-anim
+          script: bash android/testar-no-emulador.sh
+      - name: Mostrar os erros no commit
+        if: failure()
+        run: |
+          cat android/build.log android/emulador.log 2>/dev/null | grep -E '^e: |FAILED|error:|What went wrong|Could not|Error|Exception' | sort -u | head -40 \
+            | while IFS= read -r line; do echo "::error::$line"; done
+      - uses: actions/upload-artifact@v4
+        if: "!cancelled()"
+        with:
+          name: phup-android-telas
+          path: android/telas
+          if-no-files-found: ignore
+
   # Desligado até a variável PLAY_PROVIDER existir. Veja o README.
   loja:
     needs: build

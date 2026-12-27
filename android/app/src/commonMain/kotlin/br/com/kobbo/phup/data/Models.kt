@@ -75,6 +75,17 @@ sealed interface Content {
     data object Erased : Content
     data class Audio(val durationMs: Long, val waveform: List<Int>, val file: MediaFile) : Content
     data class Photo(val caption: String, val aspect: Float, val file: MediaFile) : Content
+    data class Video(
+        val caption: String,
+        val aspect: Float,
+        val durationMs: Long,
+        val size: Long,
+        /** Caminho da miniatura, que chega antes do vídeo. */
+        val poster: String?,
+        val file: MediaFile,
+        /** Quanto já subiu ou desceu, de 0 a 1. */
+        val progress: Float?,
+    ) : Content
     data class Call(val outgoing: Boolean, val outcome: CallOutcome, val durationMs: Long, val video: Boolean = false) : Content
 
     /** [progress] vai de 0 a 1 enquanto um arquivo grande sobe ou desce. */
@@ -107,7 +118,7 @@ sealed interface MediaFile {
     data class Demo(val image: DrawableResource? = null) : MediaFile
 }
 
-enum class FileType { Photo, Audio, File, Sticker, Gif }
+enum class FileType { Photo, Audio, File, Sticker, Gif, Video }
 
 /** Um arquivo pronto para enviar. Quem recebe passa a ser dono do que está no caminho [source]. */
 class FileDraft(
@@ -120,6 +131,8 @@ class FileDraft(
     val waveform: List<Int> = emptyList(),
     /** Só em arquivos. */
     val name: String = "",
+    /** Um quadro do vídeo, em JPEG, com até [MAX_LINK_PICTURE] bytes. */
+    val poster: ByteArray? = null,
 )
 
 fun formatDuration(millis: Long): String = "${millis / 60_000}:${(millis / 1_000 % 60).toString().padStart(2, '0')}"
@@ -190,6 +203,7 @@ fun Content.summary(): String = when (this) {
     is Content.Erased -> "Mensagem apagada"
     is Content.Audio -> "Áudio, ${formatDuration(durationMs)}"
     is Content.Photo -> caption.ifBlank { "Foto" }
+    is Content.Video -> caption.ifBlank { "Vídeo" }
     is Content.File -> name
     is Content.Sticker -> "Sticker"
     is Content.Gif -> "GIF"

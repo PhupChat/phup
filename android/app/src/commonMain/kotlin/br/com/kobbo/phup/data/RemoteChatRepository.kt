@@ -83,6 +83,11 @@ private class BodyFile(
     val name: String = "",
     val size: Long = 0,
     val parts: Int = 1,
+    // Só em vídeos. As versões até a 1.4 ignoram estes campos e mostram um arquivo, que abre no tocador do celular.
+    val video: Boolean = false,
+    val caption: String = "",
+    /** Em JPEG. */
+    val poster: Base64Bytes? = null,
 )
 
 /**
@@ -266,6 +271,7 @@ class RemoteChatRepository(
         }
     }
 
+    /** A foto pequena que veio dentro da mensagem: a de um link ou a miniatura de um vídeo. */
     private fun linkPicture(message: StoredMessage) = LocalFile(media, "link-${mediaFile(message).name}")
 
     /** `false` se não há foto ou espaço para ela. */
@@ -322,7 +328,7 @@ class RemoteChatRepository(
             kind = when (draft.type) {
                 FileType.Photo -> Kind.Photo
                 FileType.Audio -> Kind.Audio
-                FileType.File -> Kind.File
+                FileType.File, FileType.Video -> Kind.File
                 FileType.Sticker -> Kind.Sticker
                 FileType.Gif -> Kind.Gif
             },
@@ -337,9 +343,10 @@ class RemoteChatRepository(
                 durationMs = draft.durationMs,
                 waveform = draft.waveform,
                 ready = true,
-                name = draft.name,
+                name = if (draft.type == FileType.Video) VIDEO_NAME else draft.name,
                 size = if (attached) LocalFile(draft.source).length() else 0,
                 parts = if (attached) partsOf(LocalFile(draft.source).length()) else 1,
+                video = draft.type == FileType.Video,
             ),
         )
         scope.launch {
@@ -349,7 +356,8 @@ class RemoteChatRepository(
             } catch (_: IOException) {
                 return@launch // sem espaço no aparelho
             }
-            enqueue(chatId, message)
+            val poster = keepPicture(message, draft.poster?.takeIf { it.size <= MAX_LINK_PICTURE })
+            enqueue(chatId, message.with(file = message.file?.copy(poster = poster)))
         }
     }
 
@@ -375,7 +383,7 @@ class RemoteChatRepository(
 
     /** Apaga o arquivo daqui e, se ele nem tinha descido, também do servidor. */
     private fun discard(chatId: String, message: StoredMessage) {
-        if (message.link?.picture == true) linkPicture(message).delete()
+        if (message.link?.picture == true || message.file?.poster == true) linkPicture(message).delete()
         val file = message.file ?: return
         mediaFile(message).delete()
         partialFile(message).delete()
@@ -1006,6 +1014,7 @@ class RemoteChatRepository(
             ?.takeIf { it.id == envelope.clientId && it.file?.isValid() != false }
         val attachment = body?.attachment?.takeIf { body.event == null && body.file == null && it.isValid("file", "sticker", "gif") && (it.type == "file" || it.size <= MAX_AUTO_DOWNLOAD) }
         val file = body?.file ?: attachment
+        val video = attachment?.takeIf { it.video && it.type == "file" }
         val location = body?.location?.takeIf { body.event == null && file == null && it.isValid(envelope.sentAt) }
         val gif = body?.gif?.takeIf { body.event == null && file == null && location == null && it.isValid }
         val contact = body?.contact?.takeIf { body.event == null && file == null && location == null && gif == null }?.cleaned()
@@ -1029,7 +1038,7 @@ class RemoteChatRepository(
                 else -> Kind.Audio
             },
             mine = false,
-            text = if (location != null) ApiJson.encodeToString(location.copy(untold = false)) else if (gif != null) ApiJson.encodeToString(gif) else if (contact != null) ApiJson.encodeToString(contact) else if (attachment != null) "" else if (body?.event == EVENTS[Kind.Reaction]) body?.text.orEmpty() else body?.target ?: body?.text.orEmpty(),
+            text = if (location != null) ApiJson.encodeToString(location.copy(untold = false)) else if (gif != null) ApiJson.encodeToString(gif) else if (contact != null) ApiJson.encodeToString(contact) else if (attachment != null) video?.caption.orEmpty().take(MAX_CAPTION) else if (body?.event == EVENTS[Kind.Reaction]) body?.text.orEmpty() else body?.target ?: body?.text.orEmpty(),
             reply = if (body?.event == null) body?.reply?.cut() else null,
             author = envelope.senderId.takeIf { group },
             sentAt = minOf(body?.sentAt ?: envelope.sentAt, envelope.sentAt),
@@ -1039,14 +1048,19 @@ class RemoteChatRepository(
                     it.id, it.key, it.width, it.height,
                     durationMs = it.durationMs.coerceIn(0, 60 * 60 * 1_000L),
                     waveform = it.waveform.take(60).map { level -> level.coerceIn(0, 100) },
-                    name = if (attachment != null) safeFileName(it.name) else "",
+                    name = if (video != null) VIDEO_NAME else if (attachment != null) safeFileName(it.name) else "",
                     size = if (attachment != null) it.size else 0,
                     parts = if (attachment != null) it.parts else 1,
                     wanted = attachment == null || it.size <= MAX_AUTO_DOWNLOAD,
+                    video = video != null,
                 )
             },
         )
-        val message = if (opened.kind == Kind.Text) opened.with(link = body?.link?.let { receiveLink(opened, it) }) else opened
+        val message = when {
+            opened.kind == Kind.Text -> opened.with(link = body?.link?.let { receiveLink(opened, it) })
+            video != null -> opened.with(file = opened.file?.copy(poster = keepPicture(opened, video.poster?.takeIf { it.size in 1..MAX_LINK_PICTURE })))
+            else -> opened
+        }
         // Um horário no futuro impediria qualquer mudança de nome depois desta.
         val titleAt = minOf(body?.titleAt ?: 0, envelope.sentAt)
         val photoAt = minOf(body?.photoAt ?: 0, envelope.sentAt)
@@ -1325,7 +1339,7 @@ class RemoteChatRepository(
 
             val generation = chat.generation
             val payload = message.payload?.takeIf { message.generation == generation } ?: run {
-                val body = ApiJson.encodeToString(message.toBody(chat)).encodeToByteArray().takeIf { message.link == null || it.size <= MAX_WITH_PICTURE }
+                val body = ApiJson.encodeToString(message.toBody(chat)).encodeToByteArray().takeIf { it.size <= MAX_WITH_PICTURE || (message.link == null && message.file?.poster != true) }
                     ?: ApiJson.encodeToString(message.toBody(chat, picture = false)).encodeToByteArray()
                 val sealed = device.encrypt(chat.groups.getValue(generation), body)
                 commit(chatId) { c ->
@@ -1414,11 +1428,16 @@ class RemoteChatRepository(
             val (type, label) = when (kind) {
                 Kind.Sticker -> "sticker" to "Sticker"
                 Kind.Gif -> "gif" to "GIF"
-                else -> "file" to "Arquivo: ${file.name}"
+                else -> "file" to if (file.video) "Vídeo" else "Arquivo: ${file.name}"
             }
+            val poster = linkPicture(this).takeIf { picture && file.poster && it.exists() }?.readBytes()
             return Body(
                 key, "$label\nAtualize o Phup para abrir.", sentAt, reply = reply,
-                attachment = BodyFile(type, file.id, file.key, file.width, file.height, name = file.name, size = file.size, parts = file.parts),
+                attachment = BodyFile(
+                    type, file.id, file.key, file.width, file.height, file.durationMs,
+                    name = if (file.video) videoFileName(text) else file.name, size = file.size, parts = file.parts,
+                    video = file.video, caption = text.takeIf { file.video }.orEmpty(), poster = poster,
+                ),
                 title = chat.title.takeIf { chat.group && it.isNotEmpty() }, titleAt = chat.titleAt,
             )
         }
@@ -1598,7 +1617,7 @@ class RemoteChatRepository(
     private fun StoredMessage.evidence() = when (kind) {
         Kind.Photo -> "[foto] $text"
         Kind.Audio -> "[áudio]"
-        Kind.File -> "[arquivo] ${file?.name}"
+        Kind.File -> if (file?.video == true) "[vídeo] $text" else "[arquivo] ${file?.name}"
         Kind.Location -> "[localização]"
         Kind.Contact -> "[contato] ${contact?.let { "${it.name}: ${it.phones.joinToString()}" }.orEmpty()}"
         Kind.Sticker -> "[sticker]"
@@ -2085,7 +2104,13 @@ class RemoteChatRepository(
             Kind.Audio -> Content.Audio(message.file!!.durationMs, message.file.waveform, message.toMediaFile())
             Kind.File -> message.file!!.let {
                 val moving = it.parts > 1 && (if (message.mine) message.pending && !it.uploaded else message.missingFile)
-                Content.File(it.name, it.size, message.toMediaFile(), if (moving) it.done.toFloat() / it.parts else null)
+                val progress = if (moving) it.done.toFloat() / it.parts else null
+                if (it.video) {
+                    val poster = if (it.poster) linkPicture(message).path else null
+                    Content.Video(message.text, aspectOf(it.width, it.height), it.durationMs, it.size, poster, message.toMediaFile(), progress)
+                } else {
+                    Content.File(it.name, it.size, message.toMediaFile(), progress)
+                }
             }
             Kind.Sticker -> Content.Sticker(message.toMediaFile())
             Kind.Gif -> message.gif?.let { Content.Gif(MediaFile.Remote(it.url), it.aspect) }
@@ -2194,6 +2219,9 @@ class RemoteChatRepository(
         /** Mais velho que isso, quem ligou já desistiu. */
         const val CALL_FRESH = 60_000L
         const val MAX_QUOTE = 140
+
+        /** O campo da legenda já para aqui. */
+        const val MAX_CAPTION = 1_000
 
         /** Quanto uma mensagem espera a página do link abrir. */
         const val PREVIEW_WAIT = 6_000L

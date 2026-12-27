@@ -9,3 +9,5 @@ local.properties
 target/
 .env
 __pycache__/
+android/telas/
+android/emulador.log
