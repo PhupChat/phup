@@ -125,7 +125,7 @@ private const val CLOCK_AFTER = 1_500L
 private val HeaderShape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18.dp)
 
 @Composable
-fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String, Boolean) -> Unit, onMap: (String) -> Unit, ongoing: StateFlow<Map<String, OngoingCall>>, onDetails: () -> Unit) {
+fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String, Boolean) -> Unit, onMap: (String) -> Unit, ongoing: StateFlow<Map<String, OngoingCall>>, onAge: () -> Unit, onDetails: () -> Unit) {
     val chats by repository.chats.collectAsStateWithLifecycle()
     val typing by repository.typing.collectAsStateWithLifecycle()
     val me by repository.me.collectAsStateWithLifecycle()
@@ -181,7 +181,9 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
 
     var showingCode by rememberSaveable { mutableStateOf(false) }
     val group = chat.group
-    val canWrite = group?.left != true && chat.contact.reachable
+    // A conversa consigo não passa pelo servidor.
+    val late = repository.guardianship?.state?.collectAsStateWithLifecycle()?.value?.late == true && !chat.contact.isSelf
+    val canWrite = group?.left != true && chat.contact.reachable && !late
     val onHeader = onDetails.takeIf { !repository.demo }
     val onNote = when {
         repository.demo || chat.contact.isSelf -> null
@@ -361,6 +363,14 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                     SystemNote("Você bloqueou ${chat.contact.name}. Toque para desbloquear.") { unblocking = true }
                 }
             }
+        } else if (late) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .onSizeChanged { composerHeight = it.height }
+                    .navigationBarsPadding()
+                    .padding(10.dp),
+            ) { SystemNote("Confirme a sua idade para voltar a escrever. Toque para enviar o documento.", onClick = onAge) }
         } else {
             Composer(
                 repository = repository,

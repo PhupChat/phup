@@ -144,6 +144,7 @@ export type AccountDetails = {
     backup_at: number | null
     birth_date: string | null
     birth_checked_at: number | null
+    verify_by: number | null
     has_guardian: boolean
     wards: number
   }

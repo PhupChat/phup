@@ -87,6 +87,8 @@ async fn main() -> anyhow::Result<()> {
     } else {
         Panel::load(&config.admin_dir).context("não foi possível abrir as páginas do painel")?
     };
+    let reviewer = config.review.as_ref().map(|(email, _)| email.as_str());
+    age::set_deadlines(&db, config.documents.is_some(), reviewer).await?;
     let app = App {
         admins: config.admins.into(),
         panel: panel.into(),

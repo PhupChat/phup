@@ -404,6 +404,7 @@ struct AccountDetails {
     backup_at: Option<i64>,
     birth_date: Option<String>,
     birth_checked_at: Option<i64>,
+    verify_by: Option<i64>,
     /// Só se existe: o painel não mostra quem é.
     has_guardian: bool,
     wards: i64,
@@ -429,6 +430,7 @@ async fn account(State(app): State<App>, _: Admin, Path(id): Path<Uuid>) -> Resu
             b.size AS backup_size, (extract(epoch FROM b.saved_at) * 1000)::bigint AS backup_at,
             to_char(u.birth_date, 'YYYY-MM-DD') AS birth_date,
             (extract(epoch FROM u.birth_checked_at) * 1000)::bigint AS birth_checked_at,
+            (extract(epoch FROM CASE WHEN u.birth_date IS NULL THEN u.verify_by END) * 1000)::bigint AS verify_by,
             u.guardian_id IS NOT NULL AS has_guardian,
             (SELECT count(*) FROM users w WHERE w.guardian_id = u.id) AS wards
          FROM users u LEFT JOIN backups b ON b.user_id = u.id WHERE u.id = $1",

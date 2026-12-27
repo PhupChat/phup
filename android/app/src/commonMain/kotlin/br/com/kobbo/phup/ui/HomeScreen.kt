@@ -82,6 +82,7 @@ fun HomeScreen(
     onAppearance: () -> Unit,
     onBackup: () -> Unit,
     onGuardian: () -> Unit,
+    onAge: () -> Unit,
     onPrivacy: () -> Unit,
     onNewGroup: () -> Unit,
     onMyCode: () -> Unit,
@@ -117,6 +118,8 @@ fun HomeScreen(
             when (tab) {
                 Tab.Chats -> ChatsTab(
                     chats, typing, lists, onOpenChat,
+                    ageNote = guardian?.takeIf { it.needsDocument }?.let { it.deadlineNote() ?: "Toque para enviar o documento." },
+                    onAge = onAge,
                     onEditList = { id: String? -> onEditList(id, null) }.takeIf { !repository.demo },
                     onOptions = { id: String -> optionsFor = id }.takeIf { !repository.demo },
                     onCamera = { if (repository.demo) platform.notReady() else attaching = true },
@@ -139,7 +142,7 @@ fun HomeScreen(
             },
             dots = setOfNotNull(
                 Tab.Moments.takeIf { moments.any { !it.allSeen } },
-                Tab.You.takeIf { guardian != null && (guardian.pending > 0 || guardian.needsGuardian) },
+                Tab.You.takeIf { guardian != null && (guardian.pending > 0 || guardian.needsGuardian || guardian.needsDocument) },
             ),
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
         )
@@ -226,11 +229,35 @@ private fun CardRow(index: Int, count: Int, modifier: Modifier = Modifier, conte
 // Conversas
 
 @Composable
+private fun AgeNotice(text: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(PhupColors.Note)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(PhupIcons.Clock, contentDescription = null, tint = PhupColors.OnNote, modifier = Modifier.size(22.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Confirme a sua idade", style = MaterialTheme.typography.titleMedium, color = PhupColors.OnNote)
+            Text(text, style = MaterialTheme.typography.bodyMedium, color = PhupColors.OnNote)
+        }
+    }
+}
+
+@Composable
 private fun ChatsTab(
     chats: List<Chat>,
     typing: Map<String, String>,
     lists: List<ChatList>,
     onOpenChat: (String) -> Unit,
+    /** Quem ainda não confirmou a idade vê o prazo no alto da lista. */
+    ageNote: String?,
+    onAge: () -> Unit,
     onEditList: ((String?) -> Unit)?,
     onOptions: ((String) -> Unit)?,
     onCamera: () -> Unit,
@@ -266,6 +293,7 @@ private fun ChatsTab(
         },
     ) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding()) {
+            if (ageNote != null) item(key = "idade") { AgeNotice(ageNote, onAge) }
             for ((title, group) in sections) {
                 // Sem nada por ler, um título só repetiria o óbvio.
                 if (unread.isNotEmpty() || pinned.isNotEmpty()) {

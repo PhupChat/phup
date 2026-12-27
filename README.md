@@ -63,7 +63,7 @@ Quem tem menos de 16 anos só conversa depois que um adulto se vincula à conta 
 
 A regra depende da data de nascimento, lida de um documento pela Didit quando a variável `DIDIT_API_KEY` existe. As fotos passam pelo servidor sem serem gravadas, e a Didit recebe o pedido de não guardá-las. Sem a variável, o app não mostra nada disso, e enquanto a data estiver vazia a conta funciona como antes.
 
-Com ela, o app pede o documento na criação da conta, e quem já usa o Phup confirma em Você > Idade e guardião. O pedido é só do app: o servidor ainda aceita contas sem idade confirmada. Antes de ligar em produção, desligue o uso dos dados para treinar modelos no painel da Didit, em Organization Settings > General > Privacy and data use: a política de privacidade promete isso, e a Didit deixa ligado por padrão.
+Com ela, cada conta nova tem 72 horas para confirmar a idade, e quem já usava o Phup tem 30 dias, contados de quando o servidor inicia com a chave. Depois do prazo, a pessoa ainda lê e recebe, mas o servidor recusa mensagens, conversas e grupos novos (`age_required`). Iniciar o servidor sem a chave apaga os prazos. A conta de `REVIEW_LOGIN` não tem prazo. Se o crédito da Didit acabar, ninguém consegue confirmar a idade: acompanhe o saldo. Antes de ligar em produção, desligue o uso dos dados para treinar modelos no painel da Didit, em Organization Settings > General > Privacy and data use: a política de privacidade promete isso, e a Didit deixa ligado por padrão.
 
 Para testar um documento, sem banco e sem guardar nada:
 
