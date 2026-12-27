@@ -75,6 +75,7 @@ jobs:
           # O Xcode passa ao teste o que começa com TEST_RUNNER_, sem esse começo.
           TEST_RUNNER_PHUP_SERVIDOR: http://localhost:8080
           TEST_RUNNER_PHUP_REGISTRO: /tmp/servidor.log
+          TEST_RUNNER_PHUP_FOTOS: ${{ github.workspace }}
         run: |
           set -o pipefail
           xcodebuild test -project Phup.xcodeproj -scheme Phup -destination "id=$SIMULADOR" \
@@ -101,9 +102,10 @@ jobs:
           foto entrada http://localhost:8080
       - name: Deixar uma cópia pequena das fotos no registro
         run: |
-          for nome in conta entrada; do
-            sips -s format jpeg -s formatOptions 70 --resampleWidth 700 "iphone-$nome.png" --out iphone.jpg
-            echo "FOTO-INICIO $nome"; base64 -i iphone.jpg | fold -w 1000; echo "FOTO-FIM"
+          for foto in iphone-*.png; do
+            nome=$(basename "$foto" .png)
+            sips -s format jpeg -s formatOptions 70 --resampleWidth 700 "$foto" --out iphone.jpg
+            echo "FOTO-INICIO ${nome#iphone-}"; base64 -i iphone.jpg | fold -w 1000; echo "FOTO-FIM"
           done
       - uses: actions/upload-artifact@v4
         with:

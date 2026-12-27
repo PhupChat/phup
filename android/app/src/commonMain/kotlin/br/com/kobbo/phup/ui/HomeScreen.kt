@@ -27,7 +27,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -50,7 +49,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -70,6 +68,7 @@ import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.MAX_LISTS
 import br.com.kobbo.phup.data.MAX_PINNED
 import br.com.kobbo.phup.data.Profile
+import br.com.kobbo.phup.data.SearchQuery
 import br.com.kobbo.phup.data.nowMillis
 
 @OptIn(ExperimentalComposeUiApi::class)
@@ -77,6 +76,7 @@ import br.com.kobbo.phup.data.nowMillis
 fun HomeScreen(
     repository: ChatRepository,
     onOpenChat: (String) -> Unit,
+    onOpenMessage: (chat: String, message: String) -> Unit,
     onCall: (String, Boolean) -> Unit,
     scheme: Scheme,
     onAppearance: () -> Unit,
@@ -117,7 +117,7 @@ fun HomeScreen(
         Box(Modifier.fillMaxSize().backdropSource(backdrop)) {
             when (tab) {
                 Tab.Chats -> ChatsTab(
-                    chats, typing, lists, onOpenChat,
+                    chats, typing, lists, onOpenChat, onOpenMessage,
                     ageNote = guardian?.takeIf { it.needsDocument }?.let { it.deadlineNote() ?: "Toque para enviar o documento." },
                     onAge = onAge,
                     onEditList = { id: String? -> onEditList(id, null) }.takeIf { !repository.demo },
@@ -249,12 +249,14 @@ private fun AgeNotice(text: String, onClick: () -> Unit) {
     }
 }
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 private fun ChatsTab(
     chats: List<Chat>,
     typing: Map<String, String>,
     lists: List<ChatList>,
     onOpenChat: (String) -> Unit,
+    onOpenMessage: (chat: String, message: String) -> Unit,
     /** Quem ainda não confirmou a idade vê o prazo no alto da lista. */
     ageNote: String?,
     onAge: () -> Unit,
@@ -272,9 +274,14 @@ private fun ChatsTab(
         else -> chats
     }
     val visible = listed.filter { it.contact.matches(query) }
+    val wanted = remember(query) { SearchQuery.of(query) }
+    val searching = !wanted.isEmpty
+    val result = rememberSearch(listed, wanted)
+    BackHandler(enabled = query.isNotEmpty()) { query = "" }
     val (pinned, loose) = visible.partition { it.pinned }
     val (unread, others) = loose.partition { it.unread > 0 }
-    val sections = listOf("Fixadas" to pinned, "Não lidas" to unread, "Recentes" to others).filter { it.second.isNotEmpty() }
+    val sections = (if (searching) listOf("Conversas" to visible) else listOf("Fixadas" to pinned, "Não lidas" to unread, "Recentes" to others))
+        .filter { it.second.isNotEmpty() }
 
     TabPage(
         header = {
@@ -287,7 +294,7 @@ private fun ChatsTab(
                     PageTitle("Phup")
                     RoundButton(PhupIcons.Camera, "Novo momento", onCamera, background = PhupColors.Field)
                 }
-                SearchField(query) { query = it }
+                SearchField(query, "Buscar pessoas e mensagens") { query = it }
                 if (onEditList != null && chats.isNotEmpty()) ListChips(chats, lists, list?.id ?: selected.takeIf { it == GROUPS || it == FAVORITES } ?: ALL, { selected = it }, onEditList)
             }
         },
@@ -296,7 +303,7 @@ private fun ChatsTab(
             if (ageNote != null) item(key = "idade") { AgeNotice(ageNote, onAge) }
             for ((title, group) in sections) {
                 // Sem nada por ler, um título só repetiria o óbvio.
-                if (unread.isNotEmpty() || pinned.isNotEmpty()) {
+                if (searching || unread.isNotEmpty() || pinned.isNotEmpty()) {
                     item(key = title) { SectionTitle(title, Modifier.animateItem().padding(start = 12.dp, end = 12.dp, top = 4.dp)) }
                 }
                 items(group, key = { it.contact.id }) { chat ->
@@ -311,7 +318,21 @@ private fun ChatsTab(
                     }
                 }
             }
-            if (visible.isEmpty()) {
+            if (searching && result.found.isNotEmpty()) {
+                item(key = "Mensagens") { SectionTitle("Mensagens", Modifier.animateItem().padding(start = 12.dp, end = 12.dp, top = 4.dp)) }
+                items(result.found, key = { "${it.chat.contact.id}/${it.message.id}" }) { found ->
+                    Box(
+                        Modifier
+                            .padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(PhupColors.Card),
+                    ) {
+                        FoundRow(found, wanted) { onOpenMessage(found.chat.contact.id, found.message.id) }
+                    }
+                }
+            }
+            // Enquanto a busca não termina, ainda não dá para dizer que não há nada.
+            if (visible.isEmpty() && (!searching || (result.found.isEmpty() && result.query == wanted))) {
                 item {
                     EmptyText(
                         if (chats.isEmpty()) {
@@ -323,36 +344,10 @@ private fun ChatsTab(
                                 else -> "Você ainda não está em nenhum grupo."
                             }
                         } else {
-                            "Nenhuma conversa com esse nome."
+                            "Nenhuma conversa ou mensagem com “${query.trim()}”."
                         },
                     )
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SearchField(query: String, onChange: (String) -> Unit) {
-    BasicTextField(
-        value = query,
-        onValueChange = onChange,
-        singleLine = true,
-        textStyle = MaterialTheme.typography.bodyLarge.copy(color = if (PhupColors.DarkHeader) Color.White else PhupColors.Ink),
-        cursorBrush = SolidColor(PhupColors.HeaderIcon),
-        modifier = Modifier.fillMaxWidth(),
-    ) { field ->
-        Row(
-            Modifier.heightIn(min = 40.dp).clip(CircleShape).background(PhupColors.Field).padding(horizontal = 13.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(PhupIcons.Search, contentDescription = null, tint = PhupColors.OnHeaderMuted, modifier = Modifier.size(18.dp))
-            Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) {
-                    Text("Buscar pessoas e grupos", style = MaterialTheme.typography.bodyLarge, color = PhupColors.OnHeaderMuted)
-                }
-                field()
             }
         }
     }
