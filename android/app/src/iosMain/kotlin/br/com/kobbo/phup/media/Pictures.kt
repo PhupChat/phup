@@ -1,10 +1,9 @@
-@file:OptIn(ExperimentalForeignApi::class)
-
 package br.com.kobbo.phup.media
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -14,60 +13,88 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.LocalFile
-import br.com.kobbo.phup.data.MAX_AUTO_DOWNLOAD
-import br.com.kobbo.phup.data.isKlipy
-import br.com.kobbo.phup.data.publicWeb
-import kotlinx.cinterop.ExperimentalForeignApi
-import kotlinx.cinterop.readBytes
-import kotlinx.cinterop.reinterpret
+import br.com.kobbo.phup.data.diskDispatcher
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.io.IOException
 import org.jetbrains.skia.Image as SkiaImage
-import platform.Foundation.NSData
-import platform.Foundation.NSFileManager
-import platform.Foundation.dataWithContentsOfFile
-import platform.posix.uint8_tVar
 
 actual fun deleteFile(path: String) {
-    NSFileManager.defaultManager.removeItemAtPath(path, null)
+    LocalFile(path).delete()
 }
 
-/** Um GIF do Klipy vem direto dele, sem nada que diga de quem é a conta. */
-private suspend fun load(source: String): ByteArray? {
-    if (!isKlipy(source)) return read(source)
-    return try {
-        publicWeb.execute("GET", source, emptyMap(), null).takeIf { it.status == 200 && it.body.size <= MAX_AUTO_DOWNLOAD }?.body
-    } catch (_: IOException) {
-        null
-    }
-}
+/** As fotos abertas por último, para não piscarem ao rolar a conversa. Só na linha das telas. */
+private object Recent {
+    private const val LIMIT = 48L * 1024 * 1024
+    private val photos = LinkedHashMap<String, ImageBitmap>()
+    private var size = 0L
 
-private fun read(path: String): ByteArray? {
-    val data = NSData.dataWithContentsOfFile(path) ?: return null
-    return data.bytes?.reinterpret<uint8_tVar>()?.readBytes(data.length.toInt())
-}
+    private fun weight(photo: ImageBitmap) = photo.width * photo.height * 4L
 
-@Composable
-actual fun rememberPhoto(path: String, side: Int): State<ImageBitmap?> = key(path) {
-    produceState<ImageBitmap?>(null) {
-        value = withContext(Dispatchers.Default) {
-            load(path)?.let { bytes -> runCatching { SkiaImage.makeFromEncoded(bytes).toComposeImageBitmap() }.getOrNull() }
+    fun get(path: String): ImageBitmap? = photos.remove(path)?.also { photos[path] = it }
+
+    fun put(path: String, photo: ImageBitmap) {
+        photos.remove(path)?.let { size -= weight(it) }
+        photos[path] = photo
+        size += weight(photo)
+        while (size > LIMIT && photos.size > 1) {
+            val oldest = photos.keys.first()
+            size -= weight(photos.remove(oldest)!!)
         }
     }
 }
 
-/** Depende da galeria, que ainda não foi ligada no iPhone. */
-actual suspend fun toPortrait(photo: FileDraft): ByteArray? = null
+@Composable
+actual fun rememberPhoto(path: String, side: Int): State<ImageBitmap?> = key(path) {
+    produceState(Recent.get(path)) {
+        if (value != null) return@produceState
+        value = withContext(diskDispatcher) {
+            runCatching { SkiaImage.makeFromEncoded(LocalFile(path).readBytes()).toComposeImageBitmap() }.getOrNull()
+        }?.also { Recent.put(path, it) }
+    }
+}
 
-/** Por enquanto, só o primeiro quadro. */
+actual suspend fun toPortrait(photo: FileDraft): ByteArray? = withContext(diskDispatcher) { portrait(photo.source) }
+
 @Composable
 actual fun MovingPicture(source: String, description: String, modifier: Modifier, crop: Boolean, onLoad: (Boolean) -> Unit) {
-    val picture by rememberPhoto(source, 0)
-    LaunchedEffect(picture) { if (picture != null) onLoad(true) }
-    picture?.let { Image(it, description, modifier, contentScale = if (crop) ContentScale.Crop else ContentScale.Fit) }
+    key(source) {
+        val picture by produceState<ImageBitmap?>(null) {
+            val frames = try {
+                val bytes = if (source.startsWith("https://")) RemotePictures.get(source) else withContext(diskDispatcher) { LocalFile(source).readBytes() }
+                withContext(Dispatchers.Default) { Frames(bytes) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: IOException) {
+                null
+            } catch (_: IllegalArgumentException) {
+                null // não é uma imagem
+            }
+            if (frames == null) {
+                onLoad(false)
+                return@produceState
+            }
+            var frame = 0
+            while (isActive) {
+                val opened = withContext(Dispatchers.Default) { runCatching { frames.open(frame).toComposeImageBitmap() }.getOrNull() }
+                if (frame == 0 && value == null) onLoad(opened != null)
+                if (opened != null) value = opened
+                if (frames.count == 1 || opened == null) break
+                delay(frames.duration(frame))
+                frame = (frame + 1) % frames.count
+            }
+        }
+        Box(modifier.semantics { contentDescription = description }) {
+            picture?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = if (crop) ContentScale.Crop else ContentScale.Fit) }
+        }
+    }
 }
 
 @Composable

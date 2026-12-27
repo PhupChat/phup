@@ -20,6 +20,7 @@ App de conversas da Kobbo.
 - A prévia de um link é montada pelo aparelho de quem manda e vai dentro da mensagem cifrada. O servidor não vê o link, e quem recebe não visita a página. O site conhece o endereço IP de quem escreveu o link, e dá para desligar isso em Você > Privacidade.
 - Um contato da agenda vai com o nome e o número que a pessoa escolheu, e nada mais.
 - Conversas fixadas, listas e vínculos com contatos do celular ficam só no aparelho e no backup cifrado. O app não pede a permissão de ler a agenda: o Android entrega só o contato escolhido, e o app copia só o nome.
+- A busca nas conversas acontece no aparelho, sobre o histórico guardado nele. O servidor não fica sabendo o que foi procurado.
 - Favoritos, conversas silenciadas e avisos personalizados também ficam só no aparelho e no backup cifrado, menos os sons, que são de cada celular. O servidor acorda o aparelho do mesmo jeito, e é o app que decide se avisa.
 - Fotos de perfil e de grupo também viajam dentro das mensagens cifradas. O servidor não guarda nenhuma, então ela precisa ser escolhida de novo em um aparelho novo. Só recebe a sua foto quem já recebeu alguma mensagem sua.
 - Um Momento sobe cifrado uma vez só, e a chave dele vai em uma mensagem para cada pessoa escolhida. O servidor guarda a foto por 24 horas e sabe quem publicou, mas não o que é nem quem a chave alcança por ali.
@@ -212,7 +213,7 @@ Um código só para os dois celulares, com Compose Multiplatform. Em `android/ap
 - `main`: o que só existe no Android.
 - `iosMain`: o que só existe no iPhone. A entrada em Swift e o projeto do Xcode ficam em `ios/`.
 
-O app do iPhone entra na conta e conversa. Ainda faltam nele câmera e galeria, arquivos, agenda, localização, stickers, chamadas e avisos com o app fechado. Em um Mac com Xcode 26, Rust e Java 17:
+O app do iPhone entra na conta e conversa. Ainda faltam nele localização, chamadas e avisos com o app fechado. Em um Mac com Xcode 26, Rust e Java 17:
 
 ```sh
 ios/crypto.sh
@@ -220,3 +221,12 @@ cd ios && brew install xcodegen && xcodegen && open Phup.xcodeproj
 ```
 
 Sem Mac, o workflow "iPhone" compila, sobe um servidor de teste, põe duas contas para conversar no simulador e guarda fotos do app aberto.
+
+### TestFlight
+
+Cada mudança na `main` que passa no teste do iPhone vai para o TestFlight, depois que a chave da Apple estiver no GitHub:
+
+1. No App Store Connect, em Users and Access > Integrations > App Store Connect API, crie uma chave de equipe com o acesso Admin. A Apple exige esse acesso para assinar o app sem um Mac.
+2. Em Settings > Secrets and variables > Actions do repositório, crie o segredo `APPSTORE_KEY`, com o conteúdo do arquivo `.p8`, e as variáveis `APPSTORE_KEY_ID`, `APPSTORE_ISSUER_ID` e `APPLE_TEAM_ID`.
+
+A chave dá acesso à conta toda da Apple: não a coloque no repositório nem em conversas.

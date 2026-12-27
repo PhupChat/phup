@@ -15,8 +15,13 @@ import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.FakeChatRepository
 import br.com.kobbo.phup.data.HttpApi
 import br.com.kobbo.phup.data.IosAccountStorage
+import br.com.kobbo.phup.data.IosLinkReader
+import br.com.kobbo.phup.data.LinkPreviews
 import br.com.kobbo.phup.data.LocalFile
 import br.com.kobbo.phup.data.UrlSessionTransport
+import br.com.kobbo.phup.data.watchNetwork
+import br.com.kobbo.phup.media.linkPicture
+import br.com.kobbo.phup.media.temporaryPlace
 import br.com.kobbo.phup.ui.LoginScreen
 import br.com.kobbo.phup.ui.Notices
 import br.com.kobbo.phup.ui.PhupNavigation
@@ -25,6 +30,7 @@ import br.com.kobbo.phup.ui.Preferences
 import br.com.kobbo.phup.ui.SignUpScreen
 import br.com.kobbo.phup.ui.ThemeSettings
 import br.com.kobbo.phup.ui.notReady
+import br.com.kobbo.phup.ui.personIn
 import br.com.kobbo.phup.ui.rememberPlatform
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +55,8 @@ class PhupPhone(server: String?, folder: String? = null) {
         Accounts(
             if (folder == null) IosAccountStorage() else IosAccountStorage(LocalFile(folder)),
             HttpApi(it.trimEnd('/'), UrlSessionTransport()), visible,
-            pushToken = MutableStateFlow(null), network = MutableStateFlow(0), scope = scope, linkPreviews = null,
+            pushToken = MutableStateFlow(null), network = watchNetwork(), scope = scope,
+            linkPreviews = LinkPreviews(IosLinkReader(temporaryPlace("links"), ::linkPicture), Preferences("links"), scope),
         )
     }
 
@@ -57,6 +64,11 @@ class PhupPhone(server: String?, folder: String? = null) {
         val center = NSNotificationCenter.defaultCenter
         center.addObserverForName(UIApplicationWillEnterForegroundNotification, null, NSOperationQueue.mainQueue) { visible.value = true }
         center.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) { visible.value = false }
+    }
+
+    /** Um endereço do Phup aberto fora do app, como o botão da página de uma pessoa. */
+    fun follow(address: String) {
+        requestedPerson.value = personIn(address)
     }
 
     /** A tela que o app mostra. */

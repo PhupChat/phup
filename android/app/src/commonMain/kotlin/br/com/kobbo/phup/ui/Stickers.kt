@@ -1,17 +1,5 @@
 package br.com.kobbo.phup.ui
 
-import android.content.Context
-import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.BitmapShader
-import android.graphics.Canvas
-import android.graphics.Paint
-import android.graphics.Shader
-import android.net.Uri
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -22,15 +10,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
@@ -47,48 +32,67 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.FileDraft
-import br.com.kobbo.phup.media.ASSET
 import br.com.kobbo.phup.media.MovingPicture
 import br.com.kobbo.phup.media.deleteFile
-import br.com.kobbo.phup.media.importPhoto
-import br.com.kobbo.phup.media.importPicture
-import br.com.kobbo.phup.media.stickerDraft
-import br.com.kobbo.phup.media.toSticker
-import java.io.IOException
 import kotlin.math.max
 import kotlin.math.min
-import kotlinx.coroutines.Dispatchers
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private const val STICKER_SIDE = 512
 
+/** O que muda de um celular para o outro ao mexer com stickers. */
+interface StickerStudio {
+    /** Os que vêm no app, em ordem. */
+    fun pack(): List<String>
+
+    /** Uma cópia, pronta para enviar. */
+    suspend fun copy(source: String): FileDraft?
+
+    /** Grava o desenho e devolve o caminho. */
+    suspend fun write(picture: ImageBitmap): String?
+}
+
+@Composable
+expect fun rememberStickerStudio(): StickerStudio
+
+/** Abre a galeria. O fundo transparente fica. [onPick] recebe `null` se a imagem não abriu. */
+@Composable
+expect fun rememberPickForSticker(onPick: (ImageBitmap?) -> Unit): () -> Unit
+
+/** Os stickers do app e os da pessoa, prontos para enviar. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-actual fun StickerGrid(repository: ChatRepository, modifier: Modifier, onSend: (FileDraft) -> Unit) {
-    val context = LocalContext.current
+fun StickerGrid(repository: ChatRepository, modifier: Modifier, onSend: (FileDraft) -> Unit) {
+    val platform = rememberPlatform()
+    val studio = rememberStickerStudio()
     val scope = rememberCoroutineScope()
     val mine by repository.stickers.all.collectAsStateWithLifecycle()
-    val pack = remember { context.assets.list("stickers").orEmpty().sorted().map { "${ASSET}stickers/$it" } }
+    val pack = remember(studio) { studio.pack() }
     var removing by remember { mutableStateOf<String?>(null) }
-    var making by remember { mutableStateOf<Bitmap?>(null) }
-    val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch {
-            making = readForSticker(context, uri)
-            if (making == null) Toast.makeText(context, "Não foi possível abrir a imagem", Toast.LENGTH_SHORT).show()
-        }
+    var making by remember { mutableStateOf<ImageBitmap?>(null) }
+    val pick = rememberPickForSticker { picture ->
+        making = picture
+        if (picture == null) platform.toast("Não foi possível abrir a imagem")
     }
-    val send = { source: String -> scope.launch { stickerDraft(context, source)?.let(onSend) } }
+    val send = { source: String -> scope.launch { studio.copy(source)?.let(onSend) } }
     LazyVerticalGrid(
         GridCells.Adaptive(78.dp), modifier.padding(horizontal = 10.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -97,7 +101,7 @@ actual fun StickerGrid(repository: ChatRepository, modifier: Modifier, onSend: (
         item {
             Column(
                 Modifier.aspectRatio(1f).clip(RoundedCornerShape(16.dp)).background(PhupColors.Soft)
-                    .clickable(role = Role.Button) { picker.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) },
+                    .clickable(role = Role.Button) { pick() },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
@@ -136,10 +140,10 @@ actual fun StickerGrid(repository: ChatRepository, modifier: Modifier, onSend: (
         StickerMaker(picture, onDismiss = { making = null }) { sticker ->
             making = null
             scope.launch {
-                val file = withContext(Dispatchers.IO) { sticker.toSticker(context) }
-                val kept = repository.stickers.keep(file.path)
-                file.delete()
-                if (!kept) Toast.makeText(context, "Não foi possível guardar o sticker", Toast.LENGTH_SHORT).show()
+                val path = studio.write(sticker)
+                val kept = path != null && repository.stickers.keep(path)
+                path?.let(::deleteFile)
+                if (!kept) platform.toast("Não foi possível guardar o sticker")
             }
         }
     }
@@ -148,64 +152,49 @@ actual fun StickerGrid(repository: ChatRepository, modifier: Modifier, onSend: (
 /** "01-boa-noite.webp" vira "Sticker boa noite". */
 private fun stickerName(source: String) = "Sticker " + source.substringAfterLast('/').substringBeforeLast('.').substringAfter('-').replace('-', ' ')
 
-private suspend fun readForSticker(context: Context, uri: Uri): Bitmap? {
-    val type = context.contentResolver.getType(uri)
-    // Regravar como foto perderia o fundo transparente.
-    if (type == "image/png" || type == "image/webp") {
-        return withContext(Dispatchers.IO) {
-            try {
-                val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
-                var sample = 1
-                while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= STICKER_SIDE) sample *= 2
-                context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample }) }
-            } catch (_: IOException) {
-                null
-            } catch (_: SecurityException) {
-                null
-            }
-        }
-    }
-    val photo = importPhoto(context, uri) ?: return null
-    return withContext(Dispatchers.IO) { BitmapFactory.decodeFile(photo.source).also { deleteFile(photo.source) } }
-}
-
 private enum class Cut(val label: String) { Circle("Círculo"), Square("Quadrado"), Whole("Inteira") }
 
 /** O recorte escolhido, em 512 por 512, com a borda branca de adesivo. */
-private fun Bitmap.cut(cut: Cut): Bitmap {
-    val out = Bitmap.createBitmap(STICKER_SIDE, STICKER_SIDE, Bitmap.Config.ARGB_8888)
+private fun ImageBitmap.cut(cut: Cut): ImageBitmap {
+    val out = ImageBitmap(STICKER_SIDE, STICKER_SIDE)
     val canvas = Canvas(out)
     val side = STICKER_SIDE.toFloat()
+    val scale = side / if (cut == Cut.Whole) max(width, height) else min(width, height)
+    val picture = Paint().apply { filterQuality = FilterQuality.High }
+    val draw = {
+        val size = IntSize((width * scale).roundToInt().coerceAtLeast(1), (height * scale).roundToInt().coerceAtLeast(1))
+        val corner = IntOffset((STICKER_SIDE - size.width) / 2, (STICKER_SIDE - size.height) / 2)
+        canvas.drawImageRect(this, dstOffset = corner, dstSize = size, paint = picture)
+    }
     if (cut == Cut.Whole) {
-        val scale = side / max(width, height)
-        canvas.translate((side - width * scale) / 2, (side - height * scale) / 2)
-        canvas.scale(scale, scale)
-        canvas.drawBitmap(this, 0f, 0f, Paint(Paint.FILTER_BITMAP_FLAG))
+        draw()
         return out
     }
-    val scale = side / min(width, height)
-    val shader = BitmapShader(this, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
-        setLocalMatrix(android.graphics.Matrix().apply {
-            setScale(scale, scale)
-            postTranslate((side - width * scale) / 2, (side - height * scale) / 2)
-        })
+    val white = Paint().apply {
+        color = Color.White
+        isAntiAlias = true
     }
-    val white = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
-    val picture = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply { this.shader = shader }
-    if (cut == Cut.Circle) {
-        canvas.drawCircle(side / 2, side / 2, side / 2 - 2, white)
-        canvas.drawCircle(side / 2, side / 2, side / 2 - 16, picture)
-    } else {
-        canvas.drawRoundRect(2f, 2f, side - 2, side - 2, 92f, 92f, white)
-        canvas.drawRoundRect(16f, 16f, side - 16, side - 16, 78f, 78f, picture)
+    fun shape(border: Float) {
+        if (cut == Cut.Circle) {
+            canvas.drawCircle(Offset(side / 2, side / 2), side / 2 - border, white)
+        } else {
+            val corner = 94 - border
+            canvas.drawRoundRect(border, border, side - border, side - border, corner, corner, white)
+        }
     }
+    shape(2f)
+    // A foto só aparece onde a forma de dentro foi desenhada.
+    canvas.saveLayer(Rect(0f, 0f, side, side), Paint())
+    shape(16f)
+    picture.blendMode = BlendMode.SrcIn
+    draw()
+    canvas.restore()
     return out
 }
 
 @Composable
-private fun StickerMaker(picture: Bitmap, onDismiss: () -> Unit, onDone: (Bitmap) -> Unit) {
-    var cut by remember { mutableStateOf(if (picture.hasAlpha()) Cut.Whole else Cut.Circle) }
+private fun StickerMaker(picture: ImageBitmap, onDismiss: () -> Unit, onDone: (ImageBitmap) -> Unit) {
+    var cut by remember { mutableStateOf(if (picture.hasAlpha) Cut.Whole else Cut.Circle) }
     val result = remember(picture, cut) { picture.cut(cut) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -213,7 +202,7 @@ private fun StickerMaker(picture: Bitmap, onDismiss: () -> Unit, onDone: (Bitmap
         text = {
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Box(Modifier.clip(RoundedCornerShape(20.dp)).background(PhupColors.ChatBackground).padding(16.dp)) {
-                    Image(result.asImageBitmap(), "Como o sticker fica", Modifier.size(190.dp))
+                    Image(result, "Como o sticker fica", Modifier.size(190.dp))
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Cut.entries.forEach {
@@ -235,18 +224,4 @@ private fun StickerMaker(picture: Bitmap, onDismiss: () -> Unit, onDone: (Bitmap
         confirmButton = { TextButton({ onDone(result) }) { Text("Guardar") } },
         dismissButton = { TextButton(onDismiss) { Text("Cancelar") } },
     )
-}
-
-@Composable
-actual fun rememberPickGif(onPick: (FileDraft) -> Unit): () -> Unit {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val picker = rememberLauncherForActivityResult(PickVisualMedia()) { uri ->
-        if (uri != null) scope.launch {
-            importPicture(context, uri, stickers = false)
-                .onSuccess(onPick)
-                .onFailure { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
-        }
-    }
-    return { picker.launch(PickVisualMediaRequest(PickVisualMedia.SingleMimeType("image/gif"))) }
 }

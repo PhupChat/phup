@@ -19,6 +19,9 @@ targets:
     platform: iOS
     sources:
       - Phup
+      # Os mesmos stickers do Android.
+      - path: ../android/app/src/main/assets/stickers
+        type: folder
       - path: ../crypto/target/swift/phup_crypto.swift
         optional: true
     info:
@@ -31,7 +34,13 @@ targets:
         UILaunchScreen:
           UIColorName: ""
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # O botão da página phup.com.br/u/usuario.
+        CFBundleURLTypes:
+          - CFBundleURLName: br.com.kobbo.phup
+            CFBundleURLSchemes: [phup]
         PhupServidor: https://phup.com.br
+        NSCameraUsageDescription: O Phup usa a câmera para as fotos e os vídeos que você mandar e para ler QR codes.
+        NSContactsUsageDescription: O Phup usa os contatos para abrir ou guardar os que você pedir. A sua agenda não sai do iPhone.
         NSMicrophoneUsageDescription: O Phup usa o microfone para gravar as suas mensagens de voz.
         NSPhotoLibraryAddUsageDescription: O Phup guarda na galeria as fotos que você pedir para salvar.
         # Só para falar com um servidor de teste neste computador.
@@ -42,6 +51,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: br.com.kobbo.phup
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         FRAMEWORK_SEARCH_PATHS: $(inherited) $(SRCROOT)/../android/app/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/../crypto/target/swift
         LIBRARY_SEARCH_PATHS: $(inherited) $(SRCROOT)/../crypto/target/swift/$(PLATFORM_NAME)
@@ -63,10 +73,19 @@ targets:
         GENERATE_INFOPLIST_FILE: "YES"
         FRAMEWORK_SEARCH_PATHS: $(inherited) $(SRCROOT)/../android/app/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)
         SWIFT_INCLUDE_PATHS: $(SRCROOT)/../crypto/target/swift
+  PhupTelas:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [TestesDeTela]
+    dependencies:
+      - target: Phup
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: "YES"
 schemes:
   Phup:
     build:
       targets:
         Phup: all
     test:
-      targets: [PhupTests]
+      targets: [PhupTests, PhupTelas]

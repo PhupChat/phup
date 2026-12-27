@@ -19,16 +19,21 @@ import platform.Photos.PHPhotoLibrary
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIApplication
 import platform.UIKit.UIImage
+import platform.UIKit.UIViewController
 
 private val main = CoroutineScope(Dispatchers.Main)
 
 fun temporaryPlace(name: String) = LocalFile(NSTemporaryDirectory().trimEnd('/') + "/" + name)
 
-/** A folha do sistema, com os apps que aceitam [item]. */
-internal fun share(item: Any) {
-    val sheet = UIActivityViewController(listOf(item), null)
-    UIApplication.sharedApplication.keyWindow?.rootViewController?.presentViewController(sheet, animated = true, completion = null)
+/** Mostra uma tela do sistema por cima do que estiver aberto. */
+internal fun present(screen: UIViewController) {
+    var top = UIApplication.sharedApplication.keyWindow?.rootViewController ?: return
+    while (true) top = top.presentedViewController?.takeIf { !it.beingDismissed } ?: break
+    top.presentViewController(screen, animated = true, completion = null)
 }
+
+/** A folha do sistema, com os apps que aceitam [item]. */
+internal fun share(vararg items: Any) = present(UIActivityViewController(items.toList(), null))
 
 /** Guardados, os arquivos não têm nome: quem recebe precisa de uma cópia com o nome certo. */
 internal fun shareFile(path: String, name: String) {

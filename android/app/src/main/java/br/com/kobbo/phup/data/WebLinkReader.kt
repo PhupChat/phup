@@ -2,7 +2,6 @@ package br.com.kobbo.phup.data
 
 import java.io.File
 import java.io.IOException
-import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.UnknownHostException
 import java.nio.charset.Charset
@@ -17,9 +16,6 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
 import okio.ByteString.Companion.encodeUtf8
-
-/** Uma foto pequena, já em JPEG. */
-class SmallPicture(val jpeg: ByteArray, val width: Int, val height: Int)
 
 /**
  * Abre a página como um navegador sem memória: sem cookies e sem dizer quem é a conta. Só fala HTTPS
@@ -141,11 +137,5 @@ object PublicDns : Dns {
     override fun lookup(hostname: String): List<InetAddress> =
         Dns.SYSTEM.lookup(hostname).filter(::isPublic).ifEmpty { throw UnknownHostException("$hostname não é público") }
 
-    fun isPublic(address: InetAddress): Boolean {
-        if (address.isAnyLocalAddress || address.isLoopbackAddress || address.isLinkLocalAddress || address.isSiteLocalAddress || address.isMulticastAddress) return false
-        val bytes = address.address
-        val first = bytes[0].toInt() and 0xFF
-        // As redes privadas do IPv6 e as que as operadoras dividem entre clientes.
-        return if (address is Inet6Address) first and 0xFE != 0xFC else first != 0 && !(first == 100 && (bytes[1].toInt() and 0xC0) == 64)
-    }
+    fun isPublic(address: InetAddress): Boolean = isPublicAddress(address.address)
 }

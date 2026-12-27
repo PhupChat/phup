@@ -11,6 +11,7 @@ import br.com.kobbo.phup.data.gunzip
 import br.com.kobbo.phup.data.gzip
 import br.com.kobbo.phup.data.idFromName
 import br.com.kobbo.phup.data.isId
+import br.com.kobbo.phup.data.isPublicAddress
 import br.com.kobbo.phup.data.newId
 import br.com.kobbo.phup.data.normalize
 import br.com.kobbo.phup.data.partId
@@ -130,6 +131,19 @@ class LocalTest {
 
     @Test
     fun searchBecomesAnAddress() = assertEquals("a%C3%A7%C3%A3o%20%26%20%2B1~", KlipySearch.escaped("ação & +1~"))
+
+    @Test
+    fun soEnderecosDeForaPassam() {
+        fun address(vararg parts: Int) = ByteArray(parts.size) { parts[it].toByte() }
+        fun new(vararg ends: Int) = ByteArray(16).also { all -> ends.forEachIndexed { i, part -> all[16 - ends.size + i] = part.toByte() } }
+        for (inside in listOf(address(10, 0, 0, 1), address(192, 168, 1, 1), address(172, 31, 0, 1), address(127, 0, 0, 1), new(1), new(255, 255, 192, 168, 0, 1))) {
+            assertFalse(isPublicAddress(inside))
+        }
+        assertTrue(isPublicAddress(address(172, 32, 0, 1)))
+        assertTrue(isPublicAddress(new(255, 255, 8, 8, 8, 8)))
+        // Como as redes de celular só com IPv6 escrevem um endereço antigo.
+        assertTrue(isPublicAddress(address(0, 100, 255, 155, 0, 0, 0, 0, 0, 0, 0, 0, 8, 8, 8, 8)))
+    }
 }
 
 private const val FROM_ELSEWHERE = "H4sIAAAAAAAC/8vPObwQAP4dykIEAAAA"
