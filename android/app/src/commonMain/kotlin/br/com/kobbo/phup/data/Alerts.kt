@@ -38,6 +38,18 @@ data class ChatAlerts(
     fun forBackup() = copy(sound = sound?.takeIf { it.uri.isEmpty() }, ringtone = ringtone?.takeIf { it.uri.isEmpty() })
 }
 
+/** O que um aviso desta conversa mostra: as últimas mensagens que a pessoa ainda não leu. */
+val Chat.news: List<Message>
+    get() = messages
+        .filter { !it.mine && it.content !is Content.Notice && it.content !is Content.Erased }
+        .filter { (it.content as? Content.Call)?.outcome.let { end -> end == null || end == CallOutcome.Missed } }
+        .takeLast(unread.coerceAtMost(6))
+
+fun newMessages(count: Int) = if (count == 1) "1 mensagem nova" else "$count mensagens novas"
+
+fun approvalsText(pending: Int) =
+    if (pending == 1) "Há 1 pedido esperando a sua aprovação" else "Há $pending pedidos esperando a sua aprovação"
+
 /** O que vale para todas as conversas. */
 @Serializable
 data class AlertSettings(

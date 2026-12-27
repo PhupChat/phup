@@ -2,6 +2,7 @@ package br.com.kobbo.phup.push
 
 import br.com.kobbo.phup.PhupApp
 import br.com.kobbo.phup.data.AccountState
+import br.com.kobbo.phup.data.PushAddress
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
 import java.io.IOException
@@ -15,7 +16,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 class WakeService : FirebaseMessagingService() {
 
     override fun onNewToken(token: String) {
-        (application as PhupApp).pushToken.value = token
+        (application as PhupApp).pushAddresses.value = listOf(PushAddress(token))
     }
 
     // Roda fora da tela, e o Android dá uns 20 segundos para terminar.

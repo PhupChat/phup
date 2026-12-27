@@ -40,8 +40,8 @@ targets:
         UILaunchScreen:
           UIColorName: ""
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        # Sem isto, a chamada e a localização em tempo real parariam ao sair do app.
-        UIBackgroundModes: [audio, voip, location]
+        # Sem isto, a chamada e a localização em tempo real parariam ao sair do app, e um aviso não o acordaria.
+        UIBackgroundModes: [audio, voip, location, remote-notification]
         # O botão da página phup.com.br/u/usuario.
         CFBundleURLTypes:
           - CFBundleURLName: br.com.kobbo.phup
@@ -57,6 +57,11 @@ targets:
           NSAllowsLocalNetworking: true
         # Exigido pelo Compose para animar a 120 Hz.
         CADisableMinimumFrameDurationOnPhone: true
+    # Os avisos da Apple. No envio à loja, ela troca "development" por "production".
+    entitlements:
+      path: Phup/Phup.entitlements
+      properties:
+        aps-environment: development
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: br.com.kobbo.phup

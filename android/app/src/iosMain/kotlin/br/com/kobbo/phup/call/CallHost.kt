@@ -58,8 +58,11 @@ import platform.darwin.NSObject
  */
 internal class CallHost(private val center: CallCenter, private val repository: Flow<ChatRepository?>) {
     /** A chamada que o iPhone conhece. Uma só, porque [CallCenter] também só tem uma. */
-    private class Shown(val chatId: String) {
+    private class Shown {
         val id = NSUUID()
+
+        /** O pedido de atender feito antes de o app saber quem ligava. */
+        var answering: CXAnswerCallAction? = null
 
         /** Falso quando o iPhone não a mostra: a pessoa não quer ouvir esta conversa, ou o Não Perturbe barrou. */
         var byPhone = true
@@ -86,6 +89,9 @@ internal class CallHost(private val center: CallCenter, private val repository: 
     private val tone = WaitingTone()
     private var account: ChatRepository? = null
     private var shown: Shown? = null
+
+    /** O iPhone já toca, mas a mensagem com a chamada ainda não chegou aqui. */
+    private var expected: Shown? = null
 
     /** O som da chamada está ligado. */
     private var sounding = false
@@ -114,16 +120,39 @@ internal class CallHost(private val center: CallCenter, private val repository: 
         }
     }
 
+    /**
+     * O servidor avisou de uma chamada com o app fechado. O iPhone fecha o app que não a mostrar na hora,
+     * então ele toca antes de saber de quem ela é.
+     */
+    fun expect() {
+        val known = shown ?: expected
+        val new = if (known == null || !known.byPhone) Shown() else known
+        // Repetir uma chamada que o iPhone já mostra é recusado, e não a muda.
+        provider.reportNewIncomingCallWithUUID(new.id, unknown()) { error ->
+            onMain { if (error != null && expected === new) expected = null }
+        }
+        when {
+            known == null -> expected = new
+            // O app já mostra a chamada sem tocar, como a pessoa pediu.
+            new !== known -> provider.reportCallWithUUID(new.id, endedAtDate = null, reason = CXCallEndedReasonUnanswered)
+        }
+    }
+
+    /** A chamada não veio: quem ligou já desistiu, ou não deu para buscá-la. */
+    fun giveUp() {
+        val old = expected ?: return
+        expected = null
+        old.answering?.fail()
+        if (!old.closed) provider.reportCallWithUUID(old.id, endedAtDate = null, reason = CXCallEndedReasonUnanswered)
+    }
+
     private fun follow(call: CallState?) {
         val live = call?.takeIf { it.live }
         if (live == null) {
             shown?.let { close(it, call?.outcome) }
             return
         }
-        val current = shown ?: Shown(live.contact.id).also {
-            shown = it
-            present(it, live)
-        }
+        val current = shown ?: take(live)
         val talking = live.phase != Phase.Incoming
         if (talking) {
             current.ringing = false
@@ -138,6 +167,46 @@ internal class CallHost(private val center: CallCenter, private val repository: 
         UIDevice.currentDevice.proximityMonitoringEnabled = talking && !live.speaker && !live.camera && !live.theirCamera
         tone.play(sounding && live.phase == Phase.Calling)
         if (current.byPhone) tell(current, live)
+    }
+
+    /** Uma chamada que o app acabou de conhecer. Se o iPhone já tocava por ela, segue a mesma. */
+    private fun take(call: CallState): Shown {
+        val waiting = expected
+        if (waiting == null || call.phase != Phase.Incoming || !rings(call)) {
+            giveUp()
+            return Shown().also {
+                shown = it
+                present(it, call)
+            }
+        }
+        expected = null
+        shown = waiting
+        waiting.ringing = true
+        waiting.video = call.video
+        if (waiting.closed) {
+            center.hangUp()
+            return waiting
+        }
+        provider.reportCallWithUUID(waiting.id, update(call))
+        waiting.answering?.let(::answer)
+        return waiting
+    }
+
+    private fun answer(action: CXAnswerCallAction) {
+        callMotor().prepareSound()
+        onAnswer { allowed ->
+            if (allowed) {
+                action.fulfill()
+            } else {
+                action.fail()
+                center.hangUp()
+            }
+        }
+    }
+
+    private fun rings(call: CallState): Boolean {
+        val chat = account?.chats?.value?.find { it.contact.id == call.contact.id } ?: return true
+        return account?.alertSettings?.value?.rings(chat, nowMillis()) != false
     }
 
     /** Conta ao iPhone o que mudou no app. */
@@ -164,7 +233,7 @@ internal class CallHost(private val center: CallCenter, private val repository: 
     private fun present(new: Shown, call: CallState) {
         new.video = call.video
         if (call.phase != Phase.Incoming) {
-            val start = CXStartCallAction(new.id, CXHandle(CXHandleTypeGeneric, new.chatId))
+            val start = CXStartCallAction(new.id, CXHandle(CXHandleTypeGeneric, call.contact.id))
             start.video = call.video
             request(start) { worked ->
                 if (worked) provider.reportCallWithUUID(new.id, update(call)) else alone(new)
@@ -172,8 +241,7 @@ internal class CallHost(private val center: CallCenter, private val repository: 
             return
         }
         new.ringing = true
-        val chat = account?.chats?.value?.find { it.contact.id == new.chatId }
-        if (chat != null && account?.alertSettings?.value?.rings(chat, nowMillis()) == false) return alone(new)
+        if (!rings(call)) return alone(new)
         provider.reportNewIncomingCallWithUUID(new.id, update(call)) { error -> onMain { if (error != null) alone(new) } }
     }
 
@@ -184,10 +252,14 @@ internal class CallHost(private val center: CallCenter, private val repository: 
         if (call.ringing) _quiet.value = true else if (!sounding) sound(on = true, byPhone = false)
     }
 
-    private fun update(call: CallState) = CXCallUpdate().apply {
-        remoteHandle = CXHandle(CXHandleTypeGeneric, call.contact.id)
-        localizedCallerName = call.contact.name
-        hasVideo = call.video
+    private fun update(call: CallState) = update(call.contact.id, call.contact.name, call.video)
+
+    private fun unknown() = update("phup", "Phup", video = false)
+
+    private fun update(id: String, name: String, video: Boolean) = CXCallUpdate().apply {
+        remoteHandle = CXHandle(CXHandleTypeGeneric, id)
+        localizedCallerName = name
+        hasVideo = video
         supportsHolding = false
         supportsGrouping = false
         supportsUngrouping = false
@@ -230,6 +302,7 @@ internal class CallHost(private val center: CallCenter, private val repository: 
     private inner class Actions : NSObject(), CXProviderDelegateProtocol {
         override fun providerDidReset(provider: CXProvider) {
             shown?.closed = true
+            expected = null
             center.hangUp()
             sound(on = false, byPhone = true)
         }
@@ -240,15 +313,8 @@ internal class CallHost(private val center: CallCenter, private val repository: 
         }
 
         override fun provider(provider: CXProvider, performAnswerCallAction: CXAnswerCallAction) {
-            callMotor().prepareSound()
-            onAnswer { allowed ->
-                if (allowed) {
-                    performAnswerCallAction.fulfill()
-                } else {
-                    performAnswerCallAction.fail()
-                    center.hangUp()
-                }
-            }
+            val waiting = expected
+            if (waiting?.id == performAnswerCallAction.callUUID) waiting?.answering = performAnswerCallAction else answer(performAnswerCallAction)
         }
 
         override fun provider(provider: CXProvider, performEndCallAction: CXEndCallAction) {
@@ -256,6 +322,8 @@ internal class CallHost(private val center: CallCenter, private val repository: 
                 it.closed = true
                 center.hangUp()
             }
+            // Recusou antes de o app saber de quem era: quem ligou fica sabendo quando a chamada chegar.
+            expected?.takeIf { it.id == performEndCallAction.callUUID }?.closed = true
             performEndCallAction.fulfill()
         }
 

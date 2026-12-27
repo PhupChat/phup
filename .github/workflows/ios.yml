@@ -99,6 +99,12 @@ jobs:
           }
           # O teste deixou a conta da Ana neste simulador.
           foto conta http://localhost:8080
+          # Com o app fora da tela, um aviso da Apple o acorda, e ele não pode fechar sozinho.
+          xcrun simctl launch "$SIMULADOR" com.apple.Preferences
+          echo '{"aps":{"alert":{"title":"Phup","body":"Nova mensagem"},"sound":"default","mutable-content":1,"content-available":1}}' > aviso.json
+          xcrun simctl push "$SIMULADOR" br.com.kobbo.phup aviso.json
+          sleep 8
+          xcrun simctl spawn "$SIMULADOR" launchctl list | grep br.com.kobbo.phup
           xcrun simctl uninstall "$SIMULADOR" br.com.kobbo.phup
           xcrun simctl install "$SIMULADOR" ios/build/Build/Products/Debug-iphonesimulator/Phup.app
           foto entrada http://localhost:8080
@@ -155,6 +161,10 @@ jobs:
           # A Apple recusa no envio um app que aceite o iPad sem girar a tela.
           test "$(plutil -extract UIDeviceFamily json -o - "$app/Info.plist")" = "[1]"
           du -sh "$app"
+          # Sem assinatura, as permissões do app se perdem, e com elas os avisos. Esta só as leva até o envio, que assina de novo.
+          for part in "$app"/Frameworks/*; do codesign --force --sign - "$part"; done
+          codesign --force --sign - --entitlements Phup/Phup.entitlements "$app"
+          codesign -d --entitlements - --xml "$app" | grep -q aps-environment
       - name: Enviar ao TestFlight
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.APPSTORE_KEY_ID != ''
         working-directory: ios

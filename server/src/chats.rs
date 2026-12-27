@@ -500,6 +500,9 @@ pub struct NewMessage {
     /// Não é algo que a pessoa precise ver logo: espera o app abrir, sem acordar o aparelho.
     #[serde(default)]
     silent: bool,
+    /// Alguém está ligando. Sem saber disso, o servidor não conseguiria fazer um iPhone fechado tocar.
+    #[serde(default)]
+    call: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -597,7 +600,7 @@ pub async fn post(app: &App, session: &Session, chat: Uuid, body: NewMessage) ->
         .send_all(&locked.others, &Event::Envelope { envelope });
     if !body.silent {
         for user in locked.others {
-            push::notify(app, user, sent.id);
+            push::notify(app, user, sent.id, body.call);
         }
     }
     Ok(sent)

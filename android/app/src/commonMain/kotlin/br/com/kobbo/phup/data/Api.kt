@@ -95,7 +95,7 @@ sealed interface EventDto {
 /** Chamadas de uma conta já conectada. */
 interface ChatApi {
     suspend fun remainingKeys(): Int
-    suspend fun registerPush(token: String)
+    suspend fun registerPush(address: PushAddress)
     suspend fun uploadKeys(keyPackages: List<ByteArray>, lastResort: ByteArray)
     suspend fun chats(): List<ChatDto>
     suspend fun createChat(username: String): ChatDto
@@ -108,8 +108,8 @@ interface ChatApi {
     suspend fun makeAdmin(chatId: String, userId: String)
     suspend fun openGroup(chatId: String, group: Candidate)
     suspend fun envelopes(chatId: String, after: Long): List<EnvelopeDto>
-    /** Com [silent], o servidor não acorda o aparelho de quem recebe. */
-    suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray, silent: Boolean): SentDto
+    /** Com [silent], o servidor não acorda o aparelho de quem recebe. Com [call], ele faz um iPhone fechado tocar. */
+    suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray, silent: Boolean, call: Boolean = false): SentDto
     suspend fun uploadFile(chatId: String, fileId: String, data: ByteArray)
     suspend fun downloadFile(chatId: String, fileId: String): ByteArray
     suspend fun deleteFile(chatId: String, fileId: String)
@@ -185,7 +185,7 @@ private class ChatBody(val username: String)
 private class MembersBody(val usernames: List<String>)
 
 @Serializable
-private class MessageBody(val clientId: String, val generation: Int, val payload: Base64Bytes, val silent: Boolean)
+private class MessageBody(val clientId: String, val generation: Int, val payload: Base64Bytes, val silent: Boolean, val call: Boolean = false)
 
 @Serializable
 private class GroupBody(val clientId: String, val generation: Int, val welcome: Base64Bytes)
@@ -193,8 +193,9 @@ private class GroupBody(val clientId: String, val generation: Int, val welcome: 
 @Serializable
 private class KeysBody(val keyPackages: List<Base64Bytes>, val lastResort: Base64Bytes)
 
+/** Onde avisar este aparelho. Sem [service], é um endereço do Firebase. */
 @Serializable
-private class PushBody(val token: String)
+data class PushAddress(val token: String, val service: String? = null)
 
 @Serializable
 private class RemainingDto(val remaining: Int)
@@ -214,6 +215,7 @@ private class SendCommand(
     val generation: Int,
     val payload: Base64Bytes,
     val silent: Boolean,
+    val call: Boolean = false,
 )
 
 /** Com [id], o servidor aceitou; sem ele, recusou. */
@@ -279,8 +281,8 @@ class HttpApi(private val baseUrl: String, private val http: Http, private val t
 
     override suspend fun remainingKeys(): Int = decode<RemainingDto>(call("GET", "/keys")).remaining
 
-    override suspend fun registerPush(token: String) {
-        call("PUT", "/push", encode(PushBody(token)))
+    override suspend fun registerPush(address: PushAddress) {
+        call("PUT", "/push", encode(address))
     }
 
     override suspend fun uploadKeys(keyPackages: List<ByteArray>, lastResort: ByteArray) {
@@ -315,9 +317,9 @@ class HttpApi(private val baseUrl: String, private val http: Http, private val t
      * conexão segura, o que passa de um segundo em redes lentas. Sem resposta, repete por HTTP; o
      * id é o mesmo, então a mensagem não duplica.
      */
-    override suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray, silent: Boolean): SentDto =
-        sendBySocket(SendCommand("send", nextRequest.getAndUpdate { it + 1 }, chatId, clientId, generation, payload, silent))
-            ?: sendByHttp(chatId, clientId, generation, payload, silent)
+    override suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray, silent: Boolean, call: Boolean): SentDto =
+        sendBySocket(SendCommand("send", nextRequest.getAndUpdate { it + 1 }, chatId, clientId, generation, payload, silent, call))
+            ?: sendByHttp(chatId, MessageBody(clientId, generation, payload, silent, call))
 
     private suspend fun sendBySocket(command: SendCommand): SentDto? {
         val open = socket ?: return null
@@ -349,8 +351,8 @@ class HttpApi(private val baseUrl: String, private val http: Http, private val t
         return true
     }
 
-    private suspend fun sendByHttp(chatId: String, clientId: String, generation: Int, payload: ByteArray, silent: Boolean): SentDto =
-        decode(call("POST", "/chats/$chatId/messages", encode(MessageBody(clientId, generation, payload, silent))))
+    private suspend fun sendByHttp(chatId: String, message: MessageBody): SentDto =
+        decode(call("POST", "/chats/$chatId/messages", encode(message)))
 
     override suspend fun uploadFile(chatId: String, fileId: String, data: ByteArray) {
         file("PUT", "/chats/$chatId/files/$fileId", data)

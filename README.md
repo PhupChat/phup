@@ -187,7 +187,9 @@ Uma conversa que não avisa ainda conta em um aviso único, sem som e sem ícone
 
 ### iPhone
 
-O servidor manda à Apple sempre o mesmo texto, "Nova mensagem". Quem troca esse texto pela mensagem é o próprio aparelho, depois de buscá-la e abri-la. A Apple sabe que chegou algo e quando.
+O servidor manda à Apple sempre o mesmo texto, "Nova mensagem". Quem troca esse texto pela mensagem é o próprio aparelho, depois de buscá-la e abri-la. Se o iPhone não acordar o app, como depois de a pessoa o fechar à força, fica o texto genérico. Uma conversa silenciada também toca nesse primeiro aviso, porque o servidor não sabe do silêncio. A Apple sabe que chegou algo e quando.
+
+As chamadas usam um segundo endereço (PushKit), o único que faz um iPhone fechado tocar. Para isso, o aparelho de quem liga marca o envelope da chamada, então o servidor e a Apple sabem que é uma chamada, mas não de quem nem o que se diz. O iPhone toca primeiro com o nome "Phup" e o troca pelo de quem liga ao abrir o envelope.
 
 1. Em [Certificates, Identifiers & Profiles](https://developer.apple.com/account/resources/authkeys/list) > Keys, crie uma chave com o Apple Push Notifications service (APNs) e baixe o arquivo `.p8`. A Apple só deixa baixar uma vez.
 2. **Ela é secreta**: ponha o conteúdo em base64 na variável `APNS_KEY` do servidor.
@@ -215,7 +217,7 @@ Um código só para os dois celulares, com Compose Multiplatform. Em `android/ap
 - `main`: o que só existe no Android.
 - `iosMain`: o que só existe no iPhone. A entrada em Swift e o projeto do Xcode ficam em `ios/`.
 
-O app do iPhone entra na conta e conversa. Ainda faltam nele localização, chamadas e avisos com o app fechado. Em um Mac com Xcode 26, Rust e Java 17:
+Em um Mac com Xcode 26, Rust e Java 17:
 
 ```sh
 ios/crypto.sh
