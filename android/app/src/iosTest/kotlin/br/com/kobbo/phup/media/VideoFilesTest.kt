@@ -26,7 +26,7 @@ class VideoFilesTest {
     private fun LocalFile.mentions(text: String) = readBytes().decodeToString().contains(text)
 
     @Test
-    fun umVideoGrandeSaiMenorESemOLugar() = runBlocking {
+    fun umVideoGrandeSaiMenorESemOLugar(): Unit = runBlocking {
         val source = beach()
         assertTrue(source.mentions("-23.5505"))
         val draft = videoDraft(source)
@@ -42,7 +42,7 @@ class VideoFilesTest {
 
     /** Com pouco espaço, o vídeo perde qualidade, e nunca o fim. */
     @Test
-    fun oLimiteDeTamanhoNaoCortaOFim() = runBlocking {
+    fun oLimiteDeTamanhoNaoCortaOFim(): Unit = runBlocking {
         val draft = videoDraft(beach(), bitrate = { 150_000 })
         val file = LocalFile(draft.source)
         println("limite de 56250 bytes: ${file.length()} bytes, ${draft.width}x${draft.height}, ${draft.durationMs} ms")
@@ -51,7 +51,7 @@ class VideoFilesTest {
     }
 
     @Test
-    fun oQueNaoEVideoERecusado() = runBlocking {
+    fun oQueNaoEVideoERecusado(): Unit = runBlocking {
         val source = temporaryPlace("teste-${newId()}.mov").apply { writeBytes(byteArrayOf(1, 2, 3)) }
         assertFailsWith<FileProblem> { videoDraft(source) }
         assertFalse(source.exists())
