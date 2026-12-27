@@ -152,6 +152,8 @@ jobs:
             CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
           app=build/Phup.xcarchive/Products/Applications/Phup.app
           test -f "$app/PrivacyInfo.xcprivacy" && test -f "$app/Assets.car"
+          # A Apple recusa no envio um app que aceite o iPad sem girar a tela.
+          test "$(plutil -extract UIDeviceFamily json -o - "$app/Info.plist")" = "[1]"
           du -sh "$app"
       - name: Enviar ao TestFlight
         if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.APPSTORE_KEY_ID != ''
