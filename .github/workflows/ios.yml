@@ -43,7 +43,9 @@ jobs:
         run: |
           python3 ios/servidor_teste.py &
           cd android && ./gradlew :app:iosSimulatorArm64Test
+      # Os Macs demoram a sair: uma falha acima não impede de ver as de baixo.
       - name: Subir um servidor de teste
+        if: "!cancelled()"
         run: |
           brew install postgresql@17
           pg="$(brew --prefix postgresql@17)/bin"
@@ -55,16 +57,19 @@ jobs:
           for _ in $(seq 300); do curl -so /dev/null http://localhost:8080/ && exit 0; sleep 1; done
           cat /tmp/servidor.log; exit 1
       - name: Criar o projeto do Xcode
+        if: "!cancelled()"
         working-directory: ios
         run: |
           brew install xcodegen
           xcodegen
       - name: Escolher um simulador
+        if: "!cancelled()"
         run: |
           id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
           echo "SIMULADOR=$id" >> "$GITHUB_ENV"
           xcrun simctl boot "$id"
       - name: Compilar e testar
+        if: "!cancelled()"
         working-directory: ios
         env:
           # O Xcode passa ao teste o que começa com TEST_RUNNER_, sem esse começo.
@@ -105,3 +110,65 @@ jobs:
           name: phup-iphone-telas
           path: iphone-*.png
           if-no-files-found: error
+
+  # O app que vai para o TestFlight. O envio fica desligado até a variável APPSTORE_KEY_ID existir. Veja o README.
+  testflight:
+    needs: simulador
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ hashFiles('android/gradle/libs.versions.toml') }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crypto
+      - name: Compilar a criptografia
+        run: ios/crypto.sh
+      - name: Gerar o app
+        working-directory: ios
+        run: |
+          set -o pipefail
+          # A versão final do código em Kotlin pede mais memória.
+          mkdir -p ~/.gradle && echo 'org.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8' >> ~/.gradle/gradle.properties
+          brew install xcodegen
+          xcodegen
+          # A assinatura entra só no envio, feita pela Apple. A loja recusa número repetido.
+          xcodebuild archive -project Phup.xcodeproj -scheme Phup -destination generic/platform=iOS \
+            -archivePath build/Phup.xcarchive CURRENT_PROJECT_VERSION=${{ github.run_number }}.${{ github.run_attempt }} \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
+          app=build/Phup.xcarchive/Products/Applications/Phup.app
+          test -f "$app/PrivacyInfo.xcprivacy" && test -f "$app/Assets.car"
+          du -sh "$app"
+      - name: Enviar ao TestFlight
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.APPSTORE_KEY_ID != ''
+        working-directory: ios
+        env:
+          KEY: ${{ secrets.APPSTORE_KEY }}
+          KEY_ID: ${{ vars.APPSTORE_KEY_ID }}
+          ISSUER: ${{ vars.APPSTORE_ISSUER_ID }}
+          TEAM: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          set -o pipefail
+          umask 077
+          key="$RUNNER_TEMP/loja.p8"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$KEY" > "$key"
+          plutil -insert teamID -string "$TEAM" envio.plist
+          xcodebuild -exportArchive -archivePath build/Phup.xcarchive -exportPath build/envio \
+            -exportOptionsPlist envio.plist -allowProvisioningUpdates \
+            -authenticationKeyPath "$key" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER" 2>&1 | tee -a build.log
+      - name: Mostrar os erros no commit
+        if: failure()
+        run: |
+          grep -hE '^e: |error:|What went wrong|Could not|failed' ios/build.log | sort -u | head -40 \
+            | while IFS= read -r line; do echo "::error::$line"; done

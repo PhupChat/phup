@@ -189,3 +189,8 @@ dependencies {
     testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.coroutines.test)
 }
+
+// Sem isto, o registro mostra só que um teste falhou, e não o que ele esperava.
+tasks.withType<AbstractTestTask>().configureEach {
+    testLogging { exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
+}

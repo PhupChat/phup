@@ -210,7 +210,7 @@ Um código só para os dois celulares, com Compose Multiplatform. Em `android/ap
 - `main`: o que só existe no Android.
 - `iosMain`: o que só existe no iPhone. A entrada em Swift e o projeto do Xcode ficam em `ios/`.
 
-O app do iPhone entra na conta e conversa. Ainda faltam nele câmera e galeria, arquivos, agenda, localização, stickers, chamadas e avisos com o app fechado. Em um Mac com Xcode 26, Rust e Java 17:
+O app do iPhone entra na conta e conversa. Ainda faltam nele localização, chamadas e avisos com o app fechado. Em um Mac com Xcode 26, Rust e Java 17:
 
 ```sh
 ios/crypto.sh
@@ -218,3 +218,12 @@ cd ios && brew install xcodegen && xcodegen && open Phup.xcodeproj
 ```
 
 Sem Mac, o workflow "iPhone" compila, sobe um servidor de teste, põe duas contas para conversar no simulador e guarda fotos do app aberto.
+
+### TestFlight
+
+Cada mudança na `main` que passa no teste do iPhone vai para o TestFlight, depois que a chave da Apple estiver no GitHub:
+
+1. No App Store Connect, em Users and Access > Integrations > App Store Connect API, crie uma chave de equipe com o acesso Admin. A Apple exige esse acesso para assinar o app sem um Mac.
+2. Em Settings > Secrets and variables > Actions do repositório, crie o segredo `APPSTORE_KEY`, com o conteúdo do arquivo `.p8`, e as variáveis `APPSTORE_KEY_ID`, `APPSTORE_ISSUER_ID` e `APPLE_TEAM_ID`.
+
+A chave dá acesso à conta toda da Apple: não a coloque no repositório nem em conversas.

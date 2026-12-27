@@ -118,6 +118,24 @@ fun isPublicName(host: String): Boolean {
         labels.last().lowercase() !in setOf("local", "internal", "lan", "localhost")
 }
 
+/** Se um endereço de rede, com 4 ou 16 bytes, fica fora da rede da pessoa e da operadora. */
+fun isPublicAddress(address: ByteArray): Boolean {
+    val first = address[0].toInt() and 0xFF
+    val second = address[1].toInt() and 0xFF
+    if (address.size == 4) {
+        return !(
+            first == 0 || first == 10 || first == 127 || first >= 224 || (first == 100 && second in 64..127) ||
+                (first == 169 && second == 254) || (first == 172 && second in 16..31) || (first == 192 && second == 168)
+            )
+    }
+    if (address.take(10).all { it.toInt() == 0 }) {
+        // Um endereço antigo escrito no formato novo.
+        val old = address[10].toInt() == -1 && address[11].toInt() == -1
+        return old && isPublicAddress(address.copyOfRange(12, 16))
+    }
+    return first and 0xFE != 0xFC && first != 0xFF && !(first == 0xFE && second >= 0x80)
+}
+
 /** O que uma página conta sobre si. */
 class PageInfo(val title: String, val description: String, val picture: String?)
 
@@ -211,6 +229,9 @@ private fun entity(name: String): String? {
         else -> null
     }
 }
+
+/** Uma foto pequena, já em JPEG. */
+class SmallPicture(val jpeg: ByteArray, val width: Int, val height: Int)
 
 /** Visita um endereço e monta a prévia. `null` se não deu, por qualquer motivo. */
 fun interface LinkReader {
