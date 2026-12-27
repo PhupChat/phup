@@ -57,6 +57,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.kobbo.phup.data.Chat
 import br.com.kobbo.phup.data.LinkPreview
 import br.com.kobbo.phup.data.LinkPreviews
+import br.com.kobbo.phup.data.SearchQuery
 import br.com.kobbo.phup.data.SharedLink
 import br.com.kobbo.phup.data.findLinks
 import br.com.kobbo.phup.data.sharedLinks
@@ -87,12 +88,20 @@ fun rememberOpenLink(): (String) -> Unit {
 
 /** O texto de uma mensagem, com os endereços abrindo ao toque. */
 @Composable
-fun MessageText(text: String, mine: Boolean, onOptions: (() -> Unit)?, modifier: Modifier = Modifier) {
+fun MessageText(text: String, mine: Boolean, onOptions: (() -> Unit)?, modifier: Modifier = Modifier, /** O que destacar. */ query: SearchQuery? = null) {
     val links = remember(text) { findLinks(text) }
     val style = MaterialTheme.typography.bodyLarge
     val color = if (mine) PhupColors.OnMine else PhupColors.Ink
+    val foundStyle = FoundStyle
+    val found = remember(text, query) { query?.highlights(text).orEmpty() }
     if (links.isEmpty()) {
-        Text(text, modifier, style = style, color = color)
+        val shown = remember(text, found, foundStyle) {
+            buildAnnotatedString {
+                append(text)
+                for (part in found) addStyle(foundStyle, part.first, part.last + 1)
+            }
+        }
+        Text(shown, modifier, style = style, color = color)
         return
     }
     val open = rememberOpenLink()
@@ -100,10 +109,11 @@ fun MessageText(text: String, mine: Boolean, onOptions: (() -> Unit)?, modifier:
     val haptics = LocalHapticFeedback.current
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val accent = if (mine) PhupColors.MineAccent else PhupColors.Accent
-    val shown = remember(text, accent) {
+    val shown = remember(text, accent, found, foundStyle) {
         buildAnnotatedString {
             append(text)
             for (link in links) addStyle(SpanStyle(color = accent, textDecoration = TextDecoration.Underline), link.start, link.end)
+            for (part in found) addStyle(foundStyle, part.first, part.last + 1)
         }
     }
     Text(

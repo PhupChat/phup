@@ -9,6 +9,7 @@ import androidx.navigation.NavBackStackEntry
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.navArgument
 import androidx.savedstate.read
 import br.com.kobbo.phup.call.OngoingCall
 import br.com.kobbo.phup.data.ChatRepository
@@ -57,6 +58,7 @@ fun PhupNavigation(
             HomeScreen(
                 repository = repository,
                 onOpenChat = openChat,
+                onOpenMessage = { chat, message -> nav.navigate("chat/$chat?message=$message") { launchSingleTop = true } },
                 onCall = openCall,
                 scheme = scheme,
                 onAppearance = { nav.navigate("appearance") { launchSingleTop = true } },
@@ -107,12 +109,13 @@ fun PhupNavigation(
             }
         }
         composable("appearance") { AppearanceScreen(settings, nav::popBackStack) }
-        composable("chat/{id}") { entry ->
+        composable("chat/{id}?message={message}", listOf(navArgument("message") { defaultValue = "-" })) { entry ->
             val id = entry.text("id").orEmpty()
             ChatScreen(
                 repository, id, nav::popBackStack, openCall,
                 onMap = { nav.navigate("map/$id/$it") { launchSingleTop = true } },
                 ongoing = ongoing,
+                openAt = entry.text("message")?.takeIf { it != "-" },
                 onAge = openAge,
             ) {
                 val group = repository.chats.value.any { it.contact.id == id && it.contact.isGroup }
