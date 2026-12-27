@@ -16,6 +16,7 @@ struct PhupMain: App {
         WindowGroup {
             // As telas cuidam sozinhas do espaço do teclado e das barras.
             Screens(phone: phone).ignoresSafeArea()
+                .onOpenURL { phone.follow(address: $0.absoluteString) }
         }
     }
 }

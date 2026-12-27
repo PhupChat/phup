@@ -7,12 +7,15 @@ import br.com.kobbo.phup.data.FileType
 import br.com.kobbo.phup.data.LocalFile
 import br.com.kobbo.phup.data.MAX_AUTO_DOWNLOAD
 import br.com.kobbo.phup.data.MAX_FILE
+import br.com.kobbo.phup.data.MAX_LINK_PICTURE
 import br.com.kobbo.phup.data.MAX_PORTRAIT
+import br.com.kobbo.phup.data.SmallPicture
 import br.com.kobbo.phup.data.diskDispatcher
 import br.com.kobbo.phup.data.formatSize
 import br.com.kobbo.phup.data.newId
 import br.com.kobbo.phup.data.safeFileName
 import br.com.kobbo.phup.data.toByteArray
+import br.com.kobbo.phup.data.toNSData
 import kotlin.coroutines.resume
 import kotlin.math.max
 import kotlin.math.min
@@ -48,12 +51,17 @@ import platform.UIKit.UIImagePickerController
 import platform.UIKit.UIImagePickerControllerDelegateProtocol
 import platform.UIKit.UIImagePickerControllerOriginalImage
 import platform.UIKit.UIImagePickerControllerSourceType
+import platform.UIKit.UIRectFill
 import platform.UIKit.UINavigationControllerDelegateProtocol
 import platform.UniformTypeIdentifiers.UTTypeItem
 import platform.darwin.NSObject
 
 private const val QUALITY = 0.82
 private const val PORTRAIT_SIDE = 320.0
+private const val LINK_SIDE = 480.0
+
+/** Menor que isto, é um ícone ou um ponto invisível de contagem de visitas. */
+private const val LINK_MINIMUM = 64
 private const val MAX_FILES = 10
 private const val GIF = "com.compuserve.gif"
 private const val IMAGE = "public.image"
@@ -247,4 +255,33 @@ internal fun portrait(path: String): ByteArray? {
     return generateSequence(85) { it - 10 }.takeWhile { it > 0 }
         .mapNotNull { UIImageJPEGRepresentation(square, it / 100.0)?.toByteArray() }
         .firstOrNull { it.size <= MAX_PORTRAIT }
+}
+
+/** A foto de uma prévia de link, pequena o bastante para ir dentro da mensagem. */
+internal fun linkPicture(bytes: ByteArray): SmallPicture? = autoreleasepool {
+    val image = UIImage.imageWithData(bytes.toNSData()) ?: return@autoreleasepool null
+    val (width, height) = image.size.useContents { width to height }
+    if (min(width, height) < LINK_MINIMUM) return@autoreleasepool null
+    val scale = min(1.0, LINK_SIDE / max(width, height))
+    val newWidth = max(1, (width * scale).roundToInt())
+    val newHeight = max(1, (height * scale).roundToInt())
+    val picture = draw(CGSizeMake(newWidth.toDouble(), newHeight.toDouble())) {
+        image.drawInRect(CGRectMake(0.0, 0.0, newWidth.toDouble(), newHeight.toDouble()))
+    }
+    generateSequence(80) { it - 10 }.takeWhile { it > 0 }
+        .mapNotNull { UIImageJPEGRepresentation(picture, it / 100.0)?.toByteArray() }
+        .firstOrNull { it.size <= MAX_LINK_PICTURE }
+        ?.let { SmallPicture(it, newWidth, newHeight) }
+}
+
+/** Um QR code em preto e branco, com 24 pontos por quadrado. */
+internal fun codePicture(squares: List<List<Boolean>>, margin: Int): UIImage {
+    val square = 24.0
+    val side = (squares.size + 2 * margin) * square
+    return draw(CGSizeMake(side, side)) {
+        UIColor.blackColor.setFill()
+        squares.forEachIndexed { y, row ->
+            row.forEachIndexed { x, dark -> if (dark) UIRectFill(CGRectMake((margin + x) * square, (margin + y) * square, square, square)) }
+        }
+    }
 }

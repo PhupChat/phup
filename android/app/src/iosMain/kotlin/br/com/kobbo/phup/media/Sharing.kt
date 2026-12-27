@@ -33,7 +33,7 @@ internal fun present(screen: UIViewController) {
 }
 
 /** A folha do sistema, com os apps que aceitam [item]. */
-internal fun share(item: Any) = present(UIActivityViewController(listOf(item), null))
+internal fun share(vararg items: Any) = present(UIActivityViewController(items.toList(), null))
 
 /** Guardados, os arquivos não têm nome: quem recebe precisa de uma cópia com o nome certo. */
 internal fun shareFile(path: String, name: String) {

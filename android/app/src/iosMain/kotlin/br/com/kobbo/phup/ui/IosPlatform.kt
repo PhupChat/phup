@@ -20,6 +20,7 @@ import br.com.kobbo.phup.data.AlertSound
 import br.com.kobbo.phup.data.LocalStore
 import br.com.kobbo.phup.data.PhoneContact
 import br.com.kobbo.phup.data.SharedContact
+import br.com.kobbo.phup.media.codePicture
 import br.com.kobbo.phup.media.openInPhoneBook
 import br.com.kobbo.phup.media.saveToPhoneBook
 import br.com.kobbo.phup.media.share
@@ -48,8 +49,8 @@ internal object IosPlatform : Platform {
         share(invitation(username))
     }
 
-    /** Por enquanto vai só o endereço, que abre a mesma conversa. */
-    override fun shareCode(username: String) = inviteFriends(username)
+    /** O código vai como imagem, junto com o convite, para quem estiver longe poder tocar no endereço. */
+    override fun shareCode(username: String) = share(codePicture(qrSquares(personLink(username)), QR_MARGIN), invitation(username))
 
     override fun openNotificationSettings() = open(UIApplicationOpenNotificationSettingsURLString)
 
@@ -128,11 +129,3 @@ actual fun SystemBars(palette: Palette) = Unit
 
 @Composable
 actual fun LightStatusBarIcons() = Unit
-
-/** A câmera do iPhone ainda não foi ligada. */
-@Composable
-actual fun QrCamera(modifier: Modifier, onRead: (String) -> Unit) {
-    Box(modifier.background(PhupColors.Card), contentAlignment = Alignment.Center) {
-        Text("Ainda não disponível nesta versão", style = MaterialTheme.typography.bodyLarge, color = PhupColors.Ink)
-    }
-}

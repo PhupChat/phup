@@ -34,6 +34,10 @@ targets:
         UILaunchScreen:
           UIColorName: ""
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # O botão da página phup.com.br/u/usuario.
+        CFBundleURLTypes:
+          - CFBundleURLName: br.com.kobbo.phup
+            CFBundleURLSchemes: [phup]
         PhupServidor: https://phup.com.br
         NSCameraUsageDescription: O Phup usa a câmera para as fotos e os vídeos que você mandar e para ler QR codes.
         NSContactsUsageDescription: O Phup usa os contatos para abrir ou guardar os que você pedir. A sua agenda não sai do iPhone.
