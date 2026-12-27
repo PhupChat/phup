@@ -36,6 +36,9 @@ enum class Kind {
     // O mesmo em grupos, com um [RoomNote]. Só o convite acorda os aparelhos.
     CallInvite, CallTalk,
 
+    /** O texto novo de uma mensagem, que está em `reply`. */
+    EditRequest,
+
     /** Pede para apagar a mensagem cujo id está no texto. */
     EraseRequest,
 
@@ -66,7 +69,7 @@ enum class Kind {
         else this == Profile || this == EraseRequest || this == Reaction || isMoment || (isCallNote && !isRoomNote)
 
     /** Não aparece na conversa. */
-    val isSilent get() = this == GroupTitle || this == Profile || this == EraseRequest ||
+    val isSilent get() = this == GroupTitle || this == Profile || this == EditRequest || this == EraseRequest ||
         this == Hidden || this == Reaction || isMoment || isCallNote
 }
 
@@ -91,9 +94,17 @@ class StoredMessage(
     val reactions: Map<String, String> = emptyMap(),
     /** A prévia de um link do texto. */
     val link: StoredLink? = null,
+    val forwarded: Boolean = false,
+    val edited: Boolean = false,
 ) {
     /** Uma mensagem comum, que dá para citar, reagir e apagar. */
     val isPlain get() = kind == Kind.Text || kind == Kind.Location || kind == Kind.Contact || kind == Kind.Gif || file != null
+
+    /** Dá para trocar o texto dela, ou a legenda. */
+    val canEdit get() = !forwarded && (kind == Kind.Text || (kind == Kind.Photo && text.isNotEmpty()))
+
+    /** Nunca foi cifrada, então ninguém a recebeu. Uma que voltou para a fila pode já estar com alguém. */
+    val untouched get() = serverId == null && payload == null && generation == 0
 
     val fromPerson get() = isPlain || kind.isEvent
 
@@ -123,7 +134,8 @@ class StoredMessage(
         reactions: Map<String, String> = this.reactions,
         text: String = this.text,
         link: StoredLink? = this.link,
-    ) = StoredMessage(key, kind, mine, text, sentAt, serverId, failed, payload, generation, file, author, reply, reactions, link)
+        edited: Boolean = this.edited,
+    ) = StoredMessage(key, kind, mine, text, sentAt, serverId, failed, payload, generation, file, author, reply, reactions, link, forwarded, edited)
 }
 
 /** O que foi citado. O texto vai junto porque quem recebe pode não ter mais a mensagem. */
@@ -182,7 +194,13 @@ data class CallRecord(val outcome: CallOutcome, val durationMs: Long = 0, val vi
 
 /** O que o banco guarda junto em uma coluna só. */
 @Serializable
-class MessageExtras(val reply: StoredReply? = null, val reactions: Map<String, String> = emptyMap(), val link: StoredLink? = null)
+data class MessageExtras(
+    val reply: StoredReply? = null,
+    val reactions: Map<String, String> = emptyMap(),
+    val link: StoredLink? = null,
+    val forwarded: Boolean = false,
+    val edited: Boolean = false,
+)
 
 @Serializable
 data class StoredScheduled(val id: String, val chatId: String, val text: String, val sendAt: Long, val reply: StoredReply? = null)
