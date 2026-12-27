@@ -6,6 +6,7 @@ import br.com.kobbo.phup.data.AlertSound
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.LocalStore
 import br.com.kobbo.phup.data.PhoneContact
+import br.com.kobbo.phup.data.Place
 import br.com.kobbo.phup.data.SharedContact
 import br.com.kobbo.phup.media.AudioRecorder
 import br.com.kobbo.phup.media.PHOTO_SIDE
@@ -39,6 +40,9 @@ interface Platform {
 
     /** Abre um arquivo recebido no app que souber lidar com ele. */
     fun openFile(path: String, name: String)
+
+    /** O caminho até um lugar, no app de mapas. */
+    fun openRoute(place: Place)
     fun openPhoneContact(phone: PhoneContact)
     fun copy(text: String)
 
@@ -80,6 +84,14 @@ expect fun SystemBars(palette: Palette)
 /** Ícones claros na barra do sistema enquanto uma foto ou um desenho escuro ocupa o topo da tela. */
 @Composable
 expect fun LightStatusBarIcons()
+
+/** Não deixa a tela apagar enquanto [on]. */
+@Composable
+expect fun KeepScreenOn(on: Boolean)
+
+/** Diz, na hora da pergunta, se a pessoa usa o leitor de tela. */
+@Composable
+expect fun rememberScreenReader(): () -> Boolean
 
 /** Escolhe uma foto na galeria ou na câmera e a entrega já reduzida. */
 @Composable

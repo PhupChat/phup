@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -19,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.kobbo.phup.data.AlertSound
 import br.com.kobbo.phup.data.LocalStore
 import br.com.kobbo.phup.data.PhoneContact
+import br.com.kobbo.phup.data.Place
 import br.com.kobbo.phup.data.SharedContact
 import br.com.kobbo.phup.media.codePicture
 import br.com.kobbo.phup.media.openInPhoneBook
@@ -29,6 +31,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import platform.Foundation.NSURL
 import platform.Foundation.NSUserDefaults
+import platform.UIKit.UIAccessibilityIsVoiceOverRunning
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationOpenNotificationSettingsURLString
 import platform.UIKit.UIPasteboard
@@ -63,6 +66,8 @@ internal object IosPlatform : Platform {
 
     /** O iPhone oferece os apps que abrem o arquivo e também o de guardar em Arquivos. */
     override fun openFile(path: String, name: String) = shareFile(path, name)
+
+    override fun openRoute(place: Place) = open("https://maps.apple.com/?daddr=${place.latitude},${place.longitude}")
 
     override fun openPhoneContact(phone: PhoneContact) = openInPhoneBook(phone)
 
@@ -129,3 +134,12 @@ actual fun SystemBars(palette: Palette) = Unit
 
 @Composable
 actual fun LightStatusBarIcons() = Unit
+
+@Composable
+actual fun KeepScreenOn(on: Boolean) = DisposableEffect(on) {
+    UIApplication.sharedApplication.idleTimerDisabled = on
+    onDispose { UIApplication.sharedApplication.idleTimerDisabled = false }
+}
+
+@Composable
+actual fun rememberScreenReader(): () -> Boolean = { UIAccessibilityIsVoiceOverRunning() }
