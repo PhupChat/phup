@@ -62,7 +62,8 @@ class PicturesTest {
         val draft = toDraft(chosen(gif, isGif = true), PHOTO_SIDE, gifs = true)
         assertEquals(listOf(FileType.Gif, 8, 6), listOf(draft.type, draft.width, draft.height))
         val frames = Frames(gif)
-        assertEquals(listOf(2, 200L, 300L), listOf(frames.count, frames.duration(0), frames.duration(1)))
+        assertEquals(2, frames.count)
+        assertEquals(listOf(200L, 300L), listOf(frames.duration(0), frames.duration(1)))
         assertEquals(8, frames.open(1).width)
         deleteFile(draft.source)
     }

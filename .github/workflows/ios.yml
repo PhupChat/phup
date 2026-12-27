@@ -43,7 +43,9 @@ jobs:
         run: |
           python3 ios/servidor_teste.py &
           cd android && ./gradlew :app:iosSimulatorArm64Test
+      # Os Macs demoram a sair: uma falha acima não impede de ver as de baixo.
       - name: Subir um servidor de teste
+        if: "!cancelled()"
         run: |
           brew install postgresql@17
           pg="$(brew --prefix postgresql@17)/bin"
@@ -55,16 +57,19 @@ jobs:
           for _ in $(seq 300); do curl -so /dev/null http://localhost:8080/ && exit 0; sleep 1; done
           cat /tmp/servidor.log; exit 1
       - name: Criar o projeto do Xcode
+        if: "!cancelled()"
         working-directory: ios
         run: |
           brew install xcodegen
           xcodegen
       - name: Escolher um simulador
+        if: "!cancelled()"
         run: |
           id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
           echo "SIMULADOR=$id" >> "$GITHUB_ENV"
           xcrun simctl boot "$id"
       - name: Compilar e testar
+        if: "!cancelled()"
         working-directory: ios
         env:
           # O Xcode passa ao teste o que começa com TEST_RUNNER_, sem esse começo.
