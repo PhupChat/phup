@@ -34,7 +34,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import br.com.kobbo.phup.data.Chat
-import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.Contact
 import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.Message
@@ -144,12 +143,6 @@ fun SharingPill(until: Long, onStop: () -> Unit) {
         TextButton(onStop) { Text("Parar") }
     }
 }
-
-@Composable
-expect fun LocationSheet(to: Contact, onDismiss: () -> Unit, onSend: (Place, liveFor: Long?) -> Unit)
-
-@Composable
-expect fun MapScreen(repository: ChatRepository, chatId: String, messageId: String, onBack: () -> Unit)
 
 /** Uma imagem parada do mapa, com [person] ou um alfinete no lugar exato. Sem rede, só o marcador aparece. */
 @Composable

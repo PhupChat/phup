@@ -22,7 +22,9 @@ import br.com.kobbo.phup.data.IosLinkReader
 import br.com.kobbo.phup.data.LinkPreviews
 import br.com.kobbo.phup.data.LocalFile
 import br.com.kobbo.phup.data.UrlSessionTransport
+import br.com.kobbo.phup.data.nowMillis
 import br.com.kobbo.phup.data.watchNetwork
+import br.com.kobbo.phup.location.LocationHost
 import br.com.kobbo.phup.media.linkPicture
 import br.com.kobbo.phup.media.temporaryPlace
 import br.com.kobbo.phup.ui.CallStage
@@ -57,7 +59,7 @@ class PhupPhone(server: String?, folder: String? = null) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val visible = MutableStateFlow(true)
 
-    /** Durante uma chamada o app segue conectado, mesmo fora da tela. */
+    /** Durante uma chamada ou a localização em tempo real o app segue conectado, mesmo fora da tela. */
     private val connected = MutableStateFlow(true)
     internal val theme = ThemeSettings(Preferences("aparencia"))
     internal val demo by lazy { FakeChatRepository(scope) }
@@ -79,10 +81,14 @@ class PhupPhone(server: String?, folder: String? = null) {
 
     /** O iPhone só conhece as chamadas da conta do app. */
     private val host = CallHost(calls, repository).also { if (folder == null && accounts != null) it.start(scope) }
+    private val location = LocationHost(repository).also { if (folder == null && accounts != null) it.start(scope) }
     internal val stage by lazy { CallStage(calls, pictures, host, visible) }
 
     init {
-        scope.launch { combine(visible, calls.state) { shown, call -> shown || call != null }.collect { connected.value = it } }
+        scope.launch {
+            combine(visible, calls.state, location.until) { shown, call, until -> shown || call != null || until > nowMillis() }
+                .collect { connected.value = it }
+        }
         val center = NSNotificationCenter.defaultCenter
         center.addObserverForName(UIApplicationWillEnterForegroundNotification, null, NSOperationQueue.mainQueue) { visible.value = true }
         center.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) { visible.value = false }

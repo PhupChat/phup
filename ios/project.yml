@@ -41,8 +41,8 @@ targets:
         UILaunchScreen:
           UIColorName: ""
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
-        # Sem isto, a conversa pararia ao sair do app.
-        UIBackgroundModes: [audio, voip]
+        # Sem isto, a chamada e a localização em tempo real parariam ao sair do app.
+        UIBackgroundModes: [audio, voip, location]
         # O botão da página phup.com.br/u/usuario.
         CFBundleURLTypes:
           - CFBundleURLName: br.com.kobbo.phup
@@ -50,6 +50,7 @@ targets:
         PhupServidor: https://phup.com.br
         NSCameraUsageDescription: O Phup usa a câmera para as chamadas de vídeo, para as fotos e os vídeos que você mandar e para ler QR codes.
         NSContactsUsageDescription: O Phup usa os contatos para abrir ou guardar os que você pedir. A sua agenda não sai do iPhone.
+        NSLocationWhenInUseUsageDescription: O Phup lê a sua localização para mandar onde você está ou mostrar o caminho em tempo real a quem você escolher, até o tempo acabar.
         NSMicrophoneUsageDescription: O Phup usa o microfone nas chamadas e para gravar as suas mensagens de voz.
         NSPhotoLibraryAddUsageDescription: O Phup guarda na galeria as fotos que você pedir para salvar.
         # Só para falar com um servidor de teste neste computador.

@@ -20,6 +20,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.kobbo.phup.data.AlertSound
 import br.com.kobbo.phup.data.LocalStore
 import br.com.kobbo.phup.data.PhoneContact
+import br.com.kobbo.phup.data.Place
 import br.com.kobbo.phup.data.SharedContact
 import br.com.kobbo.phup.media.codePicture
 import br.com.kobbo.phup.media.openInPhoneBook
@@ -65,6 +66,8 @@ internal object IosPlatform : Platform {
 
     /** O iPhone oferece os apps que abrem o arquivo e também o de guardar em Arquivos. */
     override fun openFile(path: String, name: String) = shareFile(path, name)
+
+    override fun openRoute(place: Place) = open("https://maps.apple.com/?daddr=${place.latitude},${place.longitude}")
 
     override fun openPhoneContact(phone: PhoneContact) = openInPhoneBook(phone)
 

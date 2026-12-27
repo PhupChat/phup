@@ -6,6 +6,7 @@ import br.com.kobbo.phup.data.AlertSound
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.LocalStore
 import br.com.kobbo.phup.data.PhoneContact
+import br.com.kobbo.phup.data.Place
 import br.com.kobbo.phup.data.SharedContact
 import br.com.kobbo.phup.media.AudioRecorder
 import br.com.kobbo.phup.media.PHOTO_SIDE
@@ -39,6 +40,9 @@ interface Platform {
 
     /** Abre um arquivo recebido no app que souber lidar com ele. */
     fun openFile(path: String, name: String)
+
+    /** O caminho até um lugar, no app de mapas. */
+    fun openRoute(place: Place)
     fun openPhoneContact(phone: PhoneContact)
     fun copy(text: String)
 
