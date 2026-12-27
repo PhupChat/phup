@@ -44,6 +44,7 @@ jobs:
           python3 ios/servidor_teste.py &
           cd android && ./gradlew :app:iosSimulatorArm64Test
       # Os Macs demoram a sair: uma falha acima não impede de ver as de baixo.
+      # Sem um repasse de verdade no ar, as chamadas do teste usam o caminho direto.
       - name: Subir um servidor de teste
         if: "!cancelled()"
         run: |
@@ -53,6 +54,7 @@ jobs:
           "$pg/pg_ctl" -D "$RUNNER_TEMP/banco" -o "-p 5432" -l "$RUNNER_TEMP/banco.log" -w start
           cargo build --locked --manifest-path server/Cargo.toml
           DATABASE_URL=postgres://postgres@localhost:5432/postgres PHUP_SECRET=$(openssl rand -hex 32) PHUP_DEV_LOG_CODES=1 NO_COLOR=1 \
+            TURN_HOST=localhost TURN_SECRET=$(openssl rand -hex 32) \
             nohup server/target/debug/phup-server > /tmp/servidor.log 2>&1 &
           for _ in $(seq 300); do curl -so /dev/null http://localhost:8080/ && exit 0; sleep 1; done
           cat /tmp/servidor.log; exit 1

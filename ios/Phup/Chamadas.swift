@@ -12,7 +12,7 @@ final class Chamadas: CallMotor {
         RTCAudioSession.sharedInstance().isAudioEnabled = false
         let configuration = RTCAudioSessionConfiguration.webRTC()
         configuration.category = AVAudioSession.Category.playAndRecord.rawValue
-        configuration.categoryOptions = [.allowBluetooth]
+        configuration.categoryOptions = [.allowBluetoothHFP]
         configuration.mode = AVAudioSession.Mode.voiceChat.rawValue
         RTCAudioSessionConfiguration.setWebRTC(configuration)
         return RTCPeerConnectionFactory(encoderFactory: RTCDefaultVideoEncoderFactory(), decoderFactory: RTCDefaultVideoDecoderFactory())
