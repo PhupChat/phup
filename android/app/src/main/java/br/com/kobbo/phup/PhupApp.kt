@@ -13,6 +13,7 @@ import br.com.kobbo.phup.data.FakeChatRepository
 import br.com.kobbo.phup.data.HttpApi
 import br.com.kobbo.phup.data.LinkPreviews
 import br.com.kobbo.phup.data.OkHttpTransport
+import br.com.kobbo.phup.data.PushAddress
 import br.com.kobbo.phup.data.WebLinkReader
 import br.com.kobbo.phup.location.LocationHost
 import br.com.kobbo.phup.media.toLinkPicture
@@ -56,7 +57,7 @@ class PhupApp : Application() {
     /** Com o app na tela ou em uma chamada, ele fica conectado ao servidor. */
     private val connected = MutableStateFlow(false)
 
-    val pushToken = MutableStateFlow<String?>(null)
+    val pushAddresses = MutableStateFlow(emptyList<PushAddress>())
 
     private val http by lazy { OkHttpTransport.client() }
 
@@ -83,7 +84,7 @@ class PhupApp : Application() {
 
     val accounts: Accounts? by lazy {
         BuildConfig.API_URL.takeIf { it.isNotEmpty() }?.let { url ->
-            Accounts(AndroidAccountStorage(this), HttpApi(url, OkHttpTransport(http)), connected, pushToken, network, scope, linkPreviews)
+            Accounts(AndroidAccountStorage(this), HttpApi(url, OkHttpTransport(http)), connected, pushAddresses, network, scope, linkPreviews)
         }
     }
 
@@ -156,7 +157,7 @@ class PhupApp : Application() {
 
     /** Sem os serviços do Google no aparelho, o token nunca vem e o app segue sem notificações. */
     private fun requestPushToken() {
-        if (BuildConfig.FIREBASE_APP.isEmpty() || pushToken.value != null) return
-        FirebaseMessaging.getInstance().token.addOnSuccessListener { pushToken.value = it }
+        if (BuildConfig.FIREBASE_APP.isEmpty() || pushAddresses.value.isNotEmpty()) return
+        FirebaseMessaging.getInstance().token.addOnSuccessListener { pushAddresses.value = listOf(PushAddress(it)) }
     }
 }

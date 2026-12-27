@@ -560,6 +560,30 @@ async fn avisa_so_quem_nao_recebeu(db: PgPool) {
     assert_eq!(iphone("A1B2").await, 204);
     server.say(&ana, &chat, 1, "no iPhone").await;
     assert_eq!(pushed().await, ["apns:a1b2"]);
+
+    // Sem o endereço das chamadas, elas chegam como mensagem. Com ele, só elas o usam.
+    let ring = async |text: &str| {
+        let mut call = message(1, text);
+        call["call"] = json!(true);
+        assert_eq!(server.post(&path, &ana.token, call).await.0, 200);
+    };
+    ring("ligando").await;
+    assert_eq!(pushed().await, ["apns:a1b2"]);
+    let calls = async |person: &Person| {
+        let body = json!({ "token": "C3D4", "service": "voip" });
+        server
+            .call(Method::PUT, "/push", &person.token, body)
+            .await
+            .0
+    };
+    assert_eq!(calls(&beto).await, 204);
+    ring("ligando de novo").await;
+    assert_eq!(pushed().await, ["voip:c3d4"]);
+    server.say(&ana, &chat, 1, "me liga").await;
+    assert_eq!(pushed().await, ["apns:a1b2"]);
+    assert_eq!(calls(&eva).await, 204);
+    ring("outra conta").await;
+    assert_eq!(pushed().await, ["apns:a1b2"]);
 }
 
 #[tokio::test]
@@ -654,13 +678,22 @@ async fn fala_com_a_apple() {
                     (&json!("ES256"), &json!("CHAVE"))
                 );
                 seen.lock().unwrap().push(access);
+                assert_eq!(headers["apns-priority"], "10");
+                // Nada que diga quem escreveu, quem ligou ou o quê pode ir para a Apple.
+                if token == "c1" {
+                    assert_eq!(headers["apns-topic"], "br.com.kobbo.phup.voip");
+                    assert_eq!(headers["apns-push-type"], "voip");
+                    assert!(headers.contains_key("apns-expiration"));
+                    assert_eq!(body, json!({ "aps": {} }));
+                    return (StatusCode::OK, Json(json!({})));
+                }
                 assert_eq!(headers["apns-topic"], "br.com.kobbo.phup");
                 assert_eq!(headers["apns-push-type"], "alert");
-                // Nada que diga quem escreveu ou o quê pode ir para a Apple.
                 let aps = json!({
                     "alert": { "title": "Phup", "body": "Nova mensagem" },
                     "sound": "default",
                     "mutable-content": 1,
+                    "content-available": 1,
                 });
                 assert_eq!(body, json!({ "aps": aps }));
                 match token.as_str() {
@@ -694,13 +727,14 @@ async fn fala_com_a_apple() {
     assert_eq!(pusher.wake("apns:a1").await.unwrap(), Outcome::Sent);
     assert_eq!(pusher.wake("apns:a2").await.unwrap(), Outcome::Gone);
     assert_eq!(pusher.wake("apns:a3").await.unwrap(), Outcome::Gone);
+    assert_eq!(pusher.wake("voip:c1").await.unwrap(), Outcome::Sent);
     assert!(pusher.wake("apns:a4").await.is_err());
     // Um Android, sem o Firebase ligado: não há a quem avisar.
     assert_eq!(pusher.wake("celular").await.unwrap(), Outcome::Sent);
     {
         // O mesmo acesso serve para todos os pedidos.
         let accesses = accesses.lock().unwrap();
-        assert_eq!(accesses.len(), 4);
+        assert_eq!(accesses.len(), 5);
         assert!(accesses.iter().all(|access| *access == accesses[0]));
     }
 

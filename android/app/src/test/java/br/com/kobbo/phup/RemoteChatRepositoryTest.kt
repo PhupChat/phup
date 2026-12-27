@@ -51,6 +51,7 @@ import br.com.kobbo.phup.data.PackageDto
 import br.com.kobbo.phup.data.PhoneContact
 import br.com.kobbo.phup.data.Place
 import br.com.kobbo.phup.data.PositionDto
+import br.com.kobbo.phup.data.PushAddress
 import br.com.kobbo.phup.data.RelayDto
 import br.com.kobbo.phup.data.RemoteChatRepository
 import br.com.kobbo.phup.data.RemoteGif
@@ -195,6 +196,9 @@ private class FakeServer {
 
     /** Quantas mensagens acordariam o aparelho de alguém. */
     var wakes = 0
+
+    /** Quantas vezes o servidor soube que era uma chamada. */
+    var rings = 0
     private val waiting = mutableMapOf<String, MutableSet<String>>()
     private val chats = mutableMapOf(CHAT to FakeChat(CHAT, false, mutableListOf(FakeMember("ana"), FakeMember("beto"))))
     private val devices = mutableMapOf<String, FakeApi>()
@@ -238,7 +242,7 @@ private class FakeServer {
         private var expired = false
         private var events: Channel<EventDto>? = null
         val packages = mutableListOf<ByteArray>()
-        var push: String? = null
+        val push = mutableListOf<PushAddress>()
         private var reserve: ByteArray? = null
 
         fun drop() {
@@ -286,9 +290,9 @@ private class FakeServer {
             return packages.size
         }
 
-        override suspend fun registerPush(token: String) {
+        override suspend fun registerPush(address: PushAddress) {
             check()
-            push = token
+            push += address
         }
 
         override suspend fun uploadKeys(keyPackages: List<ByteArray>, lastResort: ByteArray) {
@@ -383,11 +387,12 @@ private class FakeServer {
             return queue.filter { it.chatId == chatId && it.senderId != user && it.id > from }.take(PAGE_SIZE)
         }
 
-        override suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray, silent: Boolean): SentDto {
+        override suspend fun send(chatId: String, clientId: String, generation: Int, payload: ByteArray, silent: Boolean, call: Boolean): SentDto {
             val chat = chat(chatId)
             if (!chat.ready || chat.generation != generation) throw ApiException(409, "group_stale", "")
             queue.removeAll { it.clientId == clientId && it.generation < generation }
             if (!silent) wakes++
+            if (call) rings++
             val envelope = queue.find { it.clientId == clientId } ?: chat.post("message", clientId, payload)
             reply()
             return SentDto(envelope.id, envelope.sentAt)
@@ -635,7 +640,7 @@ private class Phone(
     val foreground = MutableStateFlow(true)
     val scope = CoroutineScope(test.backgroundScope.coroutineContext + Job(test.backgroundScope.coroutineContext[Job]))
     val repository = RemoteChatRepository(
-        api, UserDto(user, user, user), device, store, LocalFile(media.path), foreground, MutableStateFlow("endereco-$device"), scope,
+        api, UserDto(user, user, user), device, store, LocalFile(media.path), foreground, MutableStateFlow(listOf(PushAddress("endereco-$device"), PushAddress("chamadas-$device", "voip"))), scope,
         onUnauthorized = {
             signedOut = true
             scope.cancel()
@@ -859,7 +864,7 @@ class RemoteChatRepositoryTest {
     @Test
     fun `com o app fechado busca as mensagens uma vez e conta quem escreveu`() = runTest {
         val (ana, beto) = phones()
-        assertEquals("endereco-b1", beto.api.push)
+        assertEquals(listOf(PushAddress("endereco-b1"), PushAddress("chamadas-b1", "voip")), beto.api.push)
         ana.say("oi")
         runCurrent()
         beto.foreground.value = false
@@ -1647,7 +1652,7 @@ class RemoteChatRepositoryTest {
         runCurrent()
         assertEquals(Phase.Calling to Phase.Incoming, ana.phase to beto.phase)
         assertEquals("Ana", beto.calls.state.value!!.contact.name)
-        assertEquals(1, server.wakes)
+        assertEquals(1 to 1, server.wakes to server.rings)
         assertTrue(beto.peers.isEmpty()) // nada se conecta antes de atender
 
         beto.calls.answer()
@@ -1930,7 +1935,7 @@ class RemoteChatRepositoryTest {
         assertEquals(listOf("oferta-ana-1"), beto.room.links.getValue("ana").heard)
         assertEquals(listOf("oferta-beto-1"), caio.room.links.getValue("beto").heard)
         assertEquals(2, ana.room.people)
-        assertEquals(wakes + 1, server.wakes) // só o convite acorda os aparelhos
+        assertEquals(wakes + 1 to 1, server.wakes to server.rings) // só o convite acorda os aparelhos
         assertTrue(server.everything.none { "oferta" in String(it.payload, Charsets.ISO_8859_1) })
 
         advanceTimeBy(60_000)

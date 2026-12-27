@@ -20,10 +20,11 @@ import androidx.core.content.edit
 import androidx.core.graphics.drawable.IconCompat
 import br.com.kobbo.phup.MainActivity
 import br.com.kobbo.phup.R
-import br.com.kobbo.phup.data.CallOutcome
 import br.com.kobbo.phup.data.Chat
-import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.Vibration
+import br.com.kobbo.phup.data.approvalsText
+import br.com.kobbo.phup.data.newMessages
+import br.com.kobbo.phup.data.news
 import br.com.kobbo.phup.data.summary
 import br.com.kobbo.phup.ui.GUARDIAN_NOTICE
 
@@ -96,19 +97,15 @@ object Notifier {
         val person = Person.Builder().setName(chat.contact.name).setKey(chat.contact.id).setIcon(icon(chat.contact.photo)).build()
         val style = NotificationCompat.MessagingStyle(Person.Builder().setName("Você").build())
         if (chat.contact.isGroup) style.setConversationTitle(chat.contact.name).setGroupConversation(true)
-        chat.messages
-            .filter { !it.mine && it.content !is Content.Notice && it.content !is Content.Erased }
-            .filter { (it.content as? Content.Call)?.outcome.let { end -> end == null || end == CallOutcome.Missed } }
-            .takeLast(chat.unread.coerceAtMost(6))
-            .forEach {
-                val author = it.author?.let { name -> 
-                    val photo = chat.group?.members?.find { member -> member.name == name }?.photo
-                    Person.Builder().setName(name).setKey(name).setIcon(icon(photo)).build()
-                }
-                style.addMessage(it.content.summary(), it.sentAt, author ?: person)
+        chat.news.forEach {
+            val author = it.author?.let { name ->
+                val photo = chat.group?.members?.find { member -> member.name == name }?.photo
+                Person.Builder().setName(name).setKey(name).setIcon(icon(photo)).build()
             }
+            style.addMessage(it.content.summary(), it.sentAt, author ?: person)
+        }
         val channel = channelOf(context, chat)
-        val count = if (chat.unread == 1) "1 mensagem nova" else "${chat.unread} mensagens novas"
+        val count = newMessages(chat.unread)
         val hidden = builder(context, chat.contact.id, channel).setContentTitle("Phup").setContentText(count).build()
         val notification = builder(context, chat.contact.id, channel)
             .apply { if (chat.alerts.hideText) setContentTitle(chat.contact.name).setContentText(count) else setStyle(style) }
@@ -141,7 +138,7 @@ object Notifier {
         QUIET,
         builder(context, chatId = null, QUIET)
             .setContentTitle("Conversas silenciadas")
-            .setContentText(if (unread == 1) "1 mensagem nova" else "$unread mensagens novas")
+            .setContentText(newMessages(unread))
             .setPriority(NotificationCompat.PRIORITY_MIN)
             .build(),
     )
@@ -166,7 +163,7 @@ object Notifier {
         if (pending <= seenApprovals(context, pending)) return
         val notification = builder(context, GUARDIAN)
             .setContentTitle("Guardião")
-            .setContentText(if (pending == 1) "Há 1 pedido esperando a sua aprovação" else "Há $pending pedidos esperando a sua aprovação")
+            .setContentText(approvalsText(pending))
             .build()
         post(context, GUARDIAN, notification)
     }

@@ -101,8 +101,8 @@ class RemoteChatRepository(
     /** Pasta das fotos e áudios desta conta. */
     private val media: LocalFile,
     private val foreground: StateFlow<Boolean>,
-    /** Endereço deste aparelho no Firebase, quando houver. */
-    private val pushToken: StateFlow<String?>,
+    /** Onde o servidor avisa este aparelho. O iPhone tem um endereço a mais, só para as chamadas. */
+    private val pushAddresses: StateFlow<List<PushAddress>>,
     private val scope: CoroutineScope,
     private val onUnauthorized: () -> Unit,
     /** Muda quando o aparelho passa para outra rede. */
@@ -184,7 +184,7 @@ class RemoteChatRepository(
     override val typing = _typing.asStateFlow()
     private val typingTimeouts = HashMap<String, Job>()
     private var lastTypingSent = 0L
-    private var registeredPush: String? = null
+    private val registeredPush = mutableSetOf<PushAddress>()
     private val _backup = MutableStateFlow(BackupStatus(storedBackup.key != null, storedBackup.savedAt))
     override val backup = _backup.asStateFlow()
     private val backingUp = Mutex()
@@ -210,7 +210,7 @@ class RemoteChatRepository(
     private val arrivingRooms = mutableListOf<RoomSignal>()
 
     init {
-        scope.launch { pushToken.collect { attempt { registerPush() } } }
+        scope.launch { pushAddresses.collect { attempt { registerPush() } } }
         // Em uma rede nova, a conexão antiga já morreu: refaz na hora, sem esperar ela dar sinal disso.
         scope.launch { combine(foreground, network) { on, id -> on to id }.collectLatest { (on, _) -> if (on) stayConnected() } }
         scope.launch { foreground.collectLatest { if (it) repeatBackup() } }
@@ -865,10 +865,12 @@ class RemoteChatRepository(
     }
 
     private suspend fun registerPush() {
-        val token = pushToken.value ?: return
-        if (token == registeredPush) return
-        api.registerPush(token)
-        registeredPush = token
+        for (address in pushAddresses.value - registeredPush) {
+            api.registerPush(address)
+            // Um endereço novo toma o lugar do antigo do mesmo tipo.
+            registeredPush.removeAll { it.service == address.service }
+            registeredPush += address
+        }
     }
 
     override suspend fun fetch(): List<Chat> {
@@ -1432,7 +1434,8 @@ class RemoteChatRepository(
                 sealed
             }
             try {
-                val sent = api.send(chatId, message.key, generation, payload, silent = message.kind.isSilent && message.kind != Kind.CallOffer && message.kind != Kind.CallInvite)
+                val call = message.kind == Kind.CallOffer || message.kind == Kind.CallInvite
+                val sent = api.send(chatId, message.key, generation, payload, silent = message.kind.isSilent && !call, call = call)
                 commit(chatId) { c ->
                     val done = c.change(message.key) {
                         val kept = if (it.kind.isCallNote) it.erased(it.kind) else it

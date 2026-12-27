@@ -1,7 +1,8 @@
 //! Acorda o aparelho: pelo Firebase Cloud Messaging no Android, pelo APNs no iPhone.
 //!
 //! O aviso não leva texto, nome nem conversa: o app busca o envelope cifrado aqui e o abre
-//! no próprio aparelho. O Google ou a Apple ficam sabendo só que chegou algo, e quando.
+//! no próprio aparelho. O Google fica sabendo só que chegou algo, e quando. A Apple sabe também
+//! se é uma chamada, porque o iPhone fechado só toca com um aviso próprio para isso.
 
 use std::{
     sync::{Arc, Mutex},
@@ -27,6 +28,10 @@ const SCOPE: &str = "https://www.googleapis.com/auth/firebase.messaging";
 const APNS: &str = "https://api.push.apple.com";
 /// Marca, no banco, os endereços que são da Apple.
 const APNS_PREFIX: &str = "apns:";
+/// O mesmo, para os que só recebem chamadas.
+const VOIP_PREFIX: &str = "voip:";
+/// Quem liga desiste depois disso, e um aviso atrasado tocaria à toa.
+const RINGING: Duration = Duration::from_secs(45);
 /// A Apple recusa um acesso com mais de uma hora, e também quem o troca a cada 20 minutos.
 const APNS_ACCESS: Duration = Duration::from_secs(45 * 60);
 
@@ -233,15 +238,34 @@ impl Apns {
             "alert": { "title": "Phup", "body": "Nova mensagem" },
             "sound": "default",
             "mutable-content": 1,
+            "content-available": 1,
         }});
-        let response = self
+        let request = self
             .http
             .post(format!("{}/3/device/{token}", self.base))
-            .bearer_auth(self.access_token().await?)
             .header("apns-topic", &self.config.topic)
             .header("apns-push-type", "alert")
+            .json(&body);
+        self.send(request).await
+    }
+
+    /// Faz o iPhone tocar. Quem está ligando, o app descobre ao abrir o envelope.
+    async fn ring(&self, token: &str) -> anyhow::Result<Outcome> {
+        let until = SystemTime::now().duration_since(UNIX_EPOCH)? + RINGING;
+        let request = self
+            .http
+            .post(format!("{}/3/device/{token}", self.base))
+            .header("apns-topic", format!("{}.voip", self.config.topic))
+            .header("apns-push-type", "voip")
+            .header("apns-expiration", until.as_secs())
+            .json(&json!({ "aps": {} }));
+        self.send(request).await
+    }
+
+    async fn send(&self, request: reqwest::RequestBuilder) -> anyhow::Result<Outcome> {
+        let response = request
+            .bearer_auth(self.access_token().await?)
             .header("apns-priority", "10")
-            .json(&body)
             .send()
             .await?;
         let status = response.status().as_u16();
@@ -273,11 +297,24 @@ impl Pusher {
     pub async fn wake(&self, token: &str) -> anyhow::Result<Outcome> {
         match self {
             Self::Off => Ok(Outcome::Sent),
-            Self::On { fcm, apns } => match (token.strip_prefix(APNS_PREFIX), fcm, apns) {
-                (Some(token), _, Some(apns)) => apns.wake(token).await,
-                (None, Some(fcm), _) => fcm.wake(token).await,
-                _ => Ok(Outcome::Sent),
-            },
+            Self::On { fcm, apns } => {
+                if let Some(token) = token.strip_prefix(VOIP_PREFIX) {
+                    match apns {
+                        Some(apns) => apns.ring(token).await,
+                        None => Ok(Outcome::Sent),
+                    }
+                } else if let Some(token) = token.strip_prefix(APNS_PREFIX) {
+                    match apns {
+                        Some(apns) => apns.wake(token).await,
+                        None => Ok(Outcome::Sent),
+                    }
+                } else {
+                    match fcm {
+                        Some(fcm) => fcm.wake(token).await,
+                        None => Ok(Outcome::Sent),
+                    }
+                }
+            }
             Self::Memory(sent) => {
                 sent.lock().unwrap().push(token.into());
                 Ok(Outcome::Sent)
@@ -292,6 +329,8 @@ enum Service {
     #[default]
     Fcm,
     Apns,
+    /// O endereço do iPhone que só recebe chamadas.
+    Voip,
 }
 
 #[derive(Deserialize)]
@@ -310,9 +349,10 @@ impl Registration {
                 (1..=4096).contains(&self.token.len())
                     && self.token.is_ascii()
                     && !self.token.starts_with(APNS_PREFIX)
+                    && !self.token.starts_with(VOIP_PREFIX)
             }
             // Ele entra no caminho do pedido à Apple.
-            Service::Apns => {
+            Service::Apns | Service::Voip => {
                 (1..=200).contains(&self.token.len())
                     && self.token.bytes().all(|b| b.is_ascii_hexdigit())
             }
@@ -323,6 +363,7 @@ impl Registration {
         Ok(match self.service {
             Service::Fcm => self.token,
             Service::Apns => format!("{APNS_PREFIX}{}", self.token.to_ascii_lowercase()),
+            Service::Voip => format!("{VOIP_PREFIX}{}", self.token.to_ascii_lowercase()),
         })
     }
 }
@@ -332,15 +373,27 @@ pub async fn register(
     session: Session,
     Json(body): Json<Registration>,
 ) -> Result<StatusCode> {
+    let calls = matches!(body.service, Service::Voip);
     let token = body.address()?;
+    let (clear, set) = if calls {
+        (
+            "UPDATE sessions SET call_token = NULL WHERE call_token = $1 AND id <> $2",
+            "UPDATE sessions SET call_token = $1 WHERE id = $2",
+        )
+    } else {
+        (
+            "UPDATE sessions SET push_token = NULL WHERE push_token = $1 AND id <> $2",
+            "UPDATE sessions SET push_token = $1 WHERE id = $2",
+        )
+    };
     let mut tx = app.db.begin().await?;
     // Se outra conta usava este mesmo aparelho, os avisos dela não vêm mais para cá.
-    sqlx::query("UPDATE sessions SET push_token = NULL WHERE push_token = $1 AND id <> $2")
+    sqlx::query(clear)
         .bind(&token)
         .bind(session.id)
         .execute(&mut *tx)
         .await?;
-    sqlx::query("UPDATE sessions SET push_token = $1 WHERE id = $2")
+    sqlx::query(set)
         .bind(&token)
         .bind(session.id)
         .execute(&mut *tx)
@@ -349,8 +402,8 @@ pub async fn register(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Avisa em segundo plano, se o envelope ainda não chegou ao aparelho.
-pub fn notify(app: &App, user: Uuid, envelope: i64) {
+/// Avisa em segundo plano, se o envelope ainda não chegou ao aparelho. Com `call`, ele toca.
+pub fn notify(app: &App, user: Uuid, envelope: i64, call: bool) {
     if matches!(app.pusher, Pusher::Off) {
         return;
     }
@@ -360,22 +413,24 @@ pub fn notify(app: &App, user: Uuid, envelope: i64) {
         if app.hub.is_online(user) {
             tokio::time::sleep(app.push_grace).await;
         }
-        if let Err(error) = wake_user(&app, user, envelope).await {
+        if let Err(error) = wake_user(&app, user, envelope, call).await {
             tracing::warn!("falha ao avisar um aparelho: {error:?}");
         }
     });
 }
 
-async fn wake_user(app: &App, user: Uuid, envelope: i64) -> anyhow::Result<()> {
+async fn wake_user(app: &App, user: Uuid, envelope: i64, call: bool) -> anyhow::Result<()> {
     let token: Option<String> = sqlx::query_scalar(
-        "SELECT s.push_token FROM envelopes e
+        "SELECT coalesce(CASE WHEN $3 THEN s.call_token END, s.push_token) FROM envelopes e
          JOIN chat_members m ON m.chat_id = e.chat_id AND m.user_id = $1
          JOIN sessions s ON s.user_id = m.user_id
-         WHERE e.id = $2 AND s.push_token IS NOT NULL
+         WHERE e.id = $2
+           AND coalesce(CASE WHEN $3 THEN s.call_token END, s.push_token) IS NOT NULL
            AND greatest(m.delivered_id, m.skipped_id) < e.id",
     )
     .bind(user)
     .bind(envelope)
+    .bind(call)
     .fetch_optional(&app.db)
     .await?;
     match token {
@@ -386,10 +441,15 @@ async fn wake_user(app: &App, user: Uuid, envelope: i64) -> anyhow::Result<()> {
 
 async fn wake_device(app: &App, token: &str) -> anyhow::Result<()> {
     if app.pusher.wake(token).await? == Outcome::Gone {
-        sqlx::query("UPDATE sessions SET push_token = NULL WHERE push_token = $1")
-            .bind(token)
-            .execute(&app.db)
-            .await?;
+        // Os dois tipos de endereço têm começos diferentes: só um dos campos bate.
+        sqlx::query(
+            "UPDATE sessions SET push_token = nullif(push_token, $1),
+                    call_token = nullif(call_token, $1)
+             WHERE push_token = $1 OR call_token = $1",
+        )
+        .bind(token)
+        .execute(&app.db)
+        .await?;
     }
     Ok(())
 }

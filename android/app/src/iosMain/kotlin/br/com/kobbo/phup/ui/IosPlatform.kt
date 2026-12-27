@@ -27,6 +27,7 @@ import br.com.kobbo.phup.media.openInPhoneBook
 import br.com.kobbo.phup.media.saveToPhoneBook
 import br.com.kobbo.phup.media.share
 import br.com.kobbo.phup.media.shareFile
+import br.com.kobbo.phup.push.Alerts
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import platform.Foundation.NSURL
@@ -75,8 +76,7 @@ internal object IosPlatform : Platform {
         UIPasteboard.generalPasteboard.string = text
     }
 
-    /** Os avisos do iPhone chegam em outra etapa. */
-    override fun clearNotifications(chatId: String) = Unit
+    override fun clearNotifications(chatId: String) = Alerts.clear(chatId)
 
     override fun store(name: String): LocalStore = Preferences(name)
 

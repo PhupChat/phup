@@ -38,7 +38,7 @@ class Accounts(
     private val storage: AccountStorage,
     private val api: HttpApi,
     private val foreground: StateFlow<Boolean>,
-    private val pushToken: StateFlow<String?>,
+    private val pushAddresses: StateFlow<List<PushAddress>>,
     private val network: StateFlow<Long>,
     private val scope: CoroutineScope,
     /** `null` onde o app ainda não sabe abrir páginas para fazer a prévia. */
@@ -141,7 +141,7 @@ class Accounts(
         val account = api.withToken(token)
         return AccountState.Ready(
             RemoteChatRepository(
-                account, user, deviceId, store, storage.mediaFolder(user.id), foreground, pushToken, own, ::expire, network,
+                account, user, deviceId, store, storage.mediaFolder(user.id), foreground, pushAddresses, own, ::expire, network,
                 guardianship = Guardianship(account), linkPreviews = linkPreviews,
             ),
         )
