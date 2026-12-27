@@ -58,6 +58,9 @@ private class Body(
     val contact: SharedContact? = null,
     /** A prévia de um link do texto, que as versões até a 1.4 ignoram. */
     val link: BodyLink? = null,
+    val forwarded: Boolean = false,
+    /** Id da mensagem que este texto corrige. As versões até a 1.4 o mostram como uma resposta a ela. */
+    val edits: String? = null,
 )
 
 @Serializable
@@ -261,10 +264,12 @@ class RemoteChatRepository(
         }
         val link = StoredLink(preview.url, preview.title, preview.description, width = preview.width, height = preview.height)
         commit(chatId) { c ->
-            // Ela pode ter sido apagada enquanto a página abria.
-            c.change(message.key) { if (it.kind == Kind.Text) it.with(link = link.copy(picture = keepPicture(it, picture))) else it }
+            // Ela pode ter sido apagada ou corrigida enquanto a página abria.
+            c.change(message.key) { if (it.kind == Kind.Text && it.mentions(link)) it.with(link = link.copy(picture = keepPicture(it, picture))) else it }
         }
     }
+
+    private fun StoredMessage.mentions(link: StoredLink) = findLinks(text).any { it.url == link.url }
 
     private fun linkPicture(message: StoredMessage) = LocalFile(media, "link-${mediaFile(message).name}")
 
@@ -291,6 +296,79 @@ class RemoteChatRepository(
         val message = chat.messages.find { it.key == messageId } ?: return null
         val author = if (message.mine) user.id else message.author ?: chat.peer?.id.orEmpty()
         return StoredReply(messageId, author, toContent(chat, message).summary().take(MAX_QUOTE))
+    }
+
+    override fun edit(chatId: String, messageId: String, text: String) {
+        val body = text.trim()
+        if (body.isEmpty()) return
+        scope.launch {
+            val chat = find(chatId)?.takeIf { !it.left } ?: return@launch
+            val message = chat.messages.find { it.key == messageId && it.mine && it.canEdit && !it.failed && it.text != body } ?: return@launch
+            if (chat.isSelf || message.untouched) {
+                commit(chatId) { c -> c.change(messageId) { it.rewritten(body, edited = chat.isSelf) } }
+                return@launch
+            }
+            val request = StoredMessage(newId(), Kind.EditRequest, mine = true, body, clock(), reply = quote(chatId, messageId))
+            commit(chatId) { c ->
+                val changed = c.change(messageId) { it.rewritten(body, edited = true) }
+                // Uma correção que nem saiu daqui não vale mais.
+                changed.copy(messages = changed.messages.map { if (it.corrects(messageId) && it.untouched) it.erased(Kind.Hidden) else it } + request)
+            }
+            outbox.trySend(Unit)
+        }
+    }
+
+    private fun StoredMessage.corrects(messageId: String) = mine && kind == Kind.EditRequest && reply?.id == messageId
+
+    /** A prévia só fica se o link dela continuar no texto. */
+    private fun StoredMessage.rewritten(text: String, edited: Boolean): StoredMessage {
+        val changed = with(text = text, edited = edited)
+        val stale = link?.takeIf { !changed.mentions(it) } ?: return changed
+        if (stale.picture) linkPicture(this).delete()
+        return changed.with(link = null)
+    }
+
+    override fun forward(chatId: String, messageId: String, to: List<String>) {
+        scope.launch {
+            val message = find(chatId)?.messages?.find { it.key == messageId } ?: return@launch
+            for (id in to.distinct().take(MAX_FORWARDS)) {
+                if (find(id)?.let { it.left || it.blocked || it.gone } != false) continue
+                enqueue(id, copyOf(message) ?: return@launch)
+            }
+        }
+    }
+
+    /** Uma mensagem nova com o mesmo conteúdo. O arquivo ganha outra chave, para as duas conversas não terem nada em comum no servidor. */
+    private fun copyOf(message: StoredMessage): StoredMessage? {
+        val place = message.place
+        val file = message.file
+        if (!message.isPlain || (place != null && place.until > 0) || (file != null && !file.ready)) return null
+        val copy = StoredMessage(
+            newId(), message.kind, mine = true,
+            text = if (place != null) ApiJson.encodeToString(StoredPlace(place.place)) else message.text,
+            sentAt = clock(),
+            file = file?.copy(
+                id = newId(), key = Base64.encode(FileCipher.newKey()),
+                uploaded = false, done = 0, received = 0, wanted = true,
+                parts = if (message.kind.isAttachment) partsOf(file.size) else 1,
+            ),
+            forwarded = true,
+        )
+        if (file != null) {
+            try {
+                mediaFile(message).copyTo(mediaFile(copy))
+            } catch (_: IOException) {
+                mediaFile(copy).delete()
+                return null // sem espaço no aparelho
+            }
+        }
+        val link = message.link ?: return copy
+        val picture = try {
+            linkPicture(message).takeIf { link.picture }?.readBytes()
+        } catch (_: IOException) {
+            null
+        }
+        return copy.with(link = link.copy(picture = keepPicture(copy, picture)))
     }
 
     override fun react(chatId: String, messageId: String, emoji: String?) {
@@ -718,11 +796,16 @@ class RemoteChatRepository(
             val message = chat.messages.find { it.key == messageId } ?: return@launch
             val forAll = everyone && message.mine && !chat.isSelf && !chat.left
             if (toSharing(listOf(chat)).any { it.messageId == messageId }) quit(chatId, message)
-            commit(chatId) { c -> c.change(messageId, message.mine) { it.erased(if (forAll) Kind.Erased else Kind.Hidden) } }
+            // Uma versão antiga mostra cada correção como uma mensagem, que precisa sumir junto.
+            val shown = if (forAll) chat.messages.filter { it.corrects(messageId) && !it.untouched }.map { it.key } else emptyList()
+            commit(chatId) { c ->
+                val erased = c.change(messageId, message.mine) { it.erased(if (forAll) Kind.Erased else Kind.Hidden) }
+                if (!forAll) erased else erased.copy(messages = erased.messages.map { if (it.corrects(messageId)) it.erased(Kind.Hidden) else it })
+            }
             discard(chatId, message)
             // O que nunca saiu daqui não precisa ser apagado em mais nenhum lugar.
             if (forAll && (message.serverId != null || message.payload != null)) {
-                enqueue(chatId, StoredMessage(newId(), Kind.EraseRequest, mine = true, messageId, clock()))
+                for (id in shown + messageId) enqueue(chatId, StoredMessage(newId(), Kind.EraseRequest, mine = true, id, clock()))
             }
         }
     }
@@ -1006,9 +1089,10 @@ class RemoteChatRepository(
             ?.takeIf { it.id == envelope.clientId && it.file?.isValid() != false }
         val attachment = body?.attachment?.takeIf { body.event == null && body.file == null && it.isValid("file", "sticker", "gif") && (it.type == "file" || it.size <= MAX_AUTO_DOWNLOAD) }
         val file = body?.file ?: attachment
-        val location = body?.location?.takeIf { body.event == null && file == null && it.isValid(envelope.sentAt) }
-        val gif = body?.gif?.takeIf { body.event == null && file == null && location == null && it.isValid }
-        val contact = body?.contact?.takeIf { body.event == null && file == null && location == null && gif == null }?.cleaned()
+        val edits = body?.edits?.takeIf { body.event == null && file == null }
+        val location = body?.location?.takeIf { body.event == null && edits == null && file == null && it.isValid(envelope.sentAt) }
+        val gif = body?.gif?.takeIf { body.event == null && edits == null && file == null && location == null && it.isValid }
+        val contact = body?.contact?.takeIf { body.event == null && edits == null && file == null && location == null && gif == null }?.cleaned()
         if (file != null) downloads.trySend(Unit)
         val opened = StoredMessage(
             key = envelope.clientId,
@@ -1016,6 +1100,7 @@ class RemoteChatRepository(
                 body == null -> Kind.Unreadable
                 body.event != null -> EVENTS.entries.find { it.value == body.event }?.key
                     ?.takeIf { it.allowedIn(group) } ?: Kind.Hidden
+                edits != null -> Kind.EditRequest
                 location != null -> Kind.Location
                 gif != null -> Kind.Gif
                 contact != null -> Kind.Contact
@@ -1032,6 +1117,7 @@ class RemoteChatRepository(
             text = if (location != null) ApiJson.encodeToString(location.copy(untold = false)) else if (gif != null) ApiJson.encodeToString(gif) else if (contact != null) ApiJson.encodeToString(contact) else if (attachment != null) "" else if (body?.event == EVENTS[Kind.Reaction]) body?.text.orEmpty() else body?.target ?: body?.text.orEmpty(),
             reply = if (body?.event == null) body?.reply?.cut() else null,
             author = envelope.senderId.takeIf { group },
+            forwarded = body?.event == null && body?.forwarded == true,
             sentAt = minOf(body?.sentAt ?: envelope.sentAt, envelope.sentAt),
             serverId = envelope.id,
             file = file?.let {
@@ -1069,6 +1155,7 @@ class RemoteChatRepository(
             else -> Unit
         }
         val messages = when (message.kind) {
+            Kind.EditRequest -> editFor(chat, edits, message)
             Kind.EraseRequest -> eraseFor(chat, message)
             Kind.Reaction -> reactFor(chat, body?.target, envelope.senderId, message.text)
             else -> chat.messages
@@ -1079,7 +1166,8 @@ class RemoteChatRepository(
             titleAt = if (renamed) titleAt else chat.titleAt,
             groupPhotoMine = chat.groupPhotoMine && !newGroupPhoto,
             hidden = chat.hidden && !message.isNews,
-            messages = messages + message,
+            // O texto de uma correção já está no lugar certo: aqui fica só a marca de que ela chegou.
+            messages = messages + if (message.kind == Kind.EditRequest) message.erased(Kind.Hidden) else message,
             needsGroup = chat.needsGroup || body == null,
             broken = chat.broken || body == null,
         )
@@ -1099,6 +1187,15 @@ class RemoteChatRepository(
         // Só emoji: um texto aqui apareceria onde não deve.
         if (emoji.length > MAX_EMOJI || emoji.any { it.isLetterOrDigit() || it.isWhitespace() || it.isISOControl() }) return chat.messages
         return chat.messages.map { if (it.key == target && it.canReact) it.reacted(userId, emoji) else it }
+    }
+
+    /** Cada pessoa só corrige o que ela mesma escreveu. */
+    private fun editFor(chat: StoredChat, target: String?, request: StoredMessage): List<StoredMessage> {
+        val text = request.text.removePrefix(EDIT_LABEL).trim()
+        if (text.isEmpty()) return chat.messages
+        return chat.messages.map {
+            if (!it.mine && it.key == target && it.author == request.author && it.canEdit) it.rewritten(text, edited = true) else it
+        }
     }
 
     /** Cada pessoa só apaga o que ela mesma escreveu. */
@@ -1392,21 +1489,21 @@ class RemoteChatRepository(
             // As versões até a 1.0 mostram só este texto.
             val link = "https://www.openstreetmap.org/?mlat=${shown.place.latitude}&mlon=${shown.place.longitude}#map=16/${shown.place.latitude}/${shown.place.longitude}"
             return Body(
-                key, "Localização: $link", sentAt, location = shown, reply = reply,
+                key, "Localização: $link", sentAt, location = shown, reply = reply, forwarded = forwarded,
                 title = chat.title.takeIf { chat.group && it.isNotEmpty() }, titleAt = chat.titleAt,
             )
         }
         val gif = gif
         if (gif != null) {
             return Body(
-                key, "GIF: ${gif.url}", sentAt, gif = gif, reply = reply,
+                key, "GIF: ${gif.url}", sentAt, gif = gif, reply = reply, forwarded = forwarded,
                 title = chat.title.takeIf { chat.group && it.isNotEmpty() }, titleAt = chat.titleAt,
             )
         }
         val contact = contact
         if (contact != null) {
             return Body(
-                key, "Contato: ${contact.name}\n${contact.phones.joinToString("\n")}", sentAt, contact = contact, reply = reply,
+                key, "Contato: ${contact.name}\n${contact.phones.joinToString("\n")}", sentAt, contact = contact, reply = reply, forwarded = forwarded,
                 title = chat.title.takeIf { chat.group && it.isNotEmpty() }, titleAt = chat.titleAt,
             )
         }
@@ -1417,13 +1514,18 @@ class RemoteChatRepository(
                 else -> "file" to "Arquivo: ${file.name}"
             }
             return Body(
-                key, "$label\nAtualize o Phup para abrir.", sentAt, reply = reply,
+                key, "$label\nAtualize o Phup para abrir.", sentAt, reply = reply, forwarded = forwarded,
                 attachment = BodyFile(type, file.id, file.key, file.width, file.height, name = file.name, size = file.size, parts = file.parts),
                 title = chat.title.takeIf { chat.group && it.isNotEmpty() }, titleAt = chat.titleAt,
             )
         }
+        val shownText = when {
+            kind == Kind.EditRequest -> EDIT_LABEL + text
+            kind == Kind.EraseRequest || kind.isMoment || kind.isCallNote -> moment?.caption.orEmpty()
+            else -> text
+        }
         return Body(
-            key, if (kind == Kind.EraseRequest || kind.isMoment || kind.isCallNote) moment?.caption.orEmpty() else text, moment?.createdAt ?: sentAt,
+            key, shownText, moment?.createdAt ?: sentAt,
             file?.let {
                 val type = if (kind == Kind.Photo) "photo" else "audio"
                 BodyFile(type, it.id, it.key, it.width, it.height, it.durationMs, it.waveform)
@@ -1444,6 +1546,8 @@ class RemoteChatRepository(
                 val jpeg = linkPicture(this).takeIf { file -> picture && it.picture && file.exists() }?.readBytes()
                 BodyLink(it.url, it.title, it.description, jpeg, it.width, it.height)
             },
+            forwarded = forwarded,
+            edits = reply?.id.takeIf { kind == Kind.EditRequest },
         )
     }
 
@@ -2132,6 +2236,8 @@ class RemoteChatRepository(
             reactions = message.reactions.map { (id, emoji) ->
                 Reaction(emoji, if (id == user.id) "Você" else chat.nameOf(id), mine = id == user.id)
             },
+            forwarded = message.forwarded,
+            edited = message.edited,
         )
     }
 
@@ -2175,6 +2281,9 @@ class RemoteChatRepository(
             Kind.MomentErased to "moment_erased",
         )
         const val REMOVED = "removida"
+
+        /** Vem antes do texto corrigido, para quem está em uma versão antiga. Quem recebe o tira: ele não pode mudar. */
+        const val EDIT_LABEL = "✏️ Mensagem editada:\n"
 
         const val FIRST_RETRY = 5_000L
         const val LAST_RETRY = 60_000L

@@ -36,11 +36,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.delete
 import androidx.compose.foundation.text.input.maxLength
 import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -59,6 +61,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -206,6 +209,19 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     var viewing by remember { mutableStateOf<Pair<String, String>?>(null) }
     var preview by remember { mutableStateOf<FileDraft?>(null) }
     var replyingTo by rememberSaveable { mutableStateOf<String?>(null) }
+    val draft = rememberTextFieldState()
+    var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    var forwarding by rememberSaveable { mutableStateOf<String?>(null) }
+    val editing = chat.messages.find { it.id == editingId && it.editableText.isNotEmpty() }
+    // O que a pessoa escrevia volta ao campo depois da correção.
+    var draftBefore by rememberSaveable { mutableStateOf("") }
+    var filledWith by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(editing?.id) {
+        if (editing?.id == filledWith) return@LaunchedEffect
+        if (filledWith == null) draftBefore = draft.text.toString()
+        filledWith = editing?.id
+        draft.setTextAndPlaceCursorAtEnd(editing?.editableText ?: draftBefore)
+    }
     var reactionsOf by rememberSaveable { mutableStateOf<String?>(null) }
     var scheduling by rememberSaveable { mutableStateOf<String?>(null) }
     var scheduledCount by remember { mutableIntStateOf(0) }
@@ -302,7 +318,10 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                                     previous.day == message.day && previous.content !is Content.Notice && previous.content !is Content.Call
                                 Bubble(message, showAuthor = !sameAuthor || message.id == divider, showTicks = !chat.contact.isSelf, playback,
                                     onOptions = { optionsFor = message.id }.takeIf { !repository.demo },
-                                    onReply = { replyingTo = message.id }.takeIf { !repository.demo && canWrite && message.canQuote },
+                                    onReply = {
+                                        editingId = null
+                                        replyingTo = message.id
+                                    }.takeIf { !repository.demo && canWrite && message.canQuote },
                                     onReactions = { reactionsOf = message.id },
                                     onQuote = { id ->
                                         val position = messages.indexOfFirst { it.id == id }
@@ -376,6 +395,13 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                 repository = repository,
                 backdrop = backdrop,
                 recorder = recorder,
+                state = draft,
+                editing = editing,
+                onEdit = { text ->
+                    editing?.let { repository.edit(chatId, it.id, text) }
+                    editingId = null
+                },
+                onCancelEdit = { editingId = null },
                 onType = { repository.onTyping(chatId) },
                 onSend = { text, preview ->
                     repository.send(chatId, text, replyingTo, preview)
@@ -386,8 +412,10 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                 above = {
                     if (sharing != null) SharingPill(sharing.until) { repository.stopSharing(chatId) }
                     if (scheduled.isNotEmpty()) ScheduledPill(scheduled) { showingScheduled = true }
+                    if (editing != null) QuoteBar("Editando mensagem", editing.editableText, "Cancelar edição") { editingId = null }
                     chat.messages.find { it.id == replyingTo }?.let { quoted ->
-                        ReplyBar(if (quoted.mine) "Você" else quoted.author ?: chat.contact.name, quoted.content.summary()) { replyingTo = null }
+                        val author = if (quoted.mine) "Você" else quoted.author ?: chat.contact.name
+                        QuoteBar("Respondendo a $author", quoted.content.summary(), "Cancelar resposta") { replyingTo = null }
                     }
                 },
                 onAttach = { if (repository.demo) platform.notReady() else attaching = true },
@@ -437,7 +465,15 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
             MessageOptions(
                 message,
                 canAnswer = message.canQuote && canWrite,
-                onReply = { replyingTo = message.id },
+                onReply = {
+                    editingId = null
+                    replyingTo = message.id
+                },
+                onForward = { forwarding = message.id }.takeIf { message.canForward },
+                onEdit = {
+                    replyingTo = null
+                    editingId = message.id
+                }.takeIf { canWrite && !recorder.active && message.canEdit(nowMillis()) },
                 onReact = { repository.react(chatId, message.id, it) },
                 canEraseForAll = message.mine && message.content !is Content.Erased && !chat.contact.isSelf && canWrite,
                 onSaveFile = saveFile,
@@ -458,6 +494,15 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
             ReactionsSheet(message.reactions, onDismiss = { reactionsOf = null }) {
                 repository.react(chatId, message.id, null)
                 reactionsOf = null
+            }
+        }
+        chat.messages.find { it.id == forwarding && it.canForward }?.let { message ->
+            // A conversa consigo não passa pelo servidor, então serve mesmo com o prazo da idade vencido.
+            val targets = chats.filter { it.contact.reachable && it.group?.left != true && (!late || it.contact.isSelf) }
+            ForwardSheet(targets.map { it.contact }, onDismiss = { forwarding = null }) { to ->
+                repository.forward(chatId, message.id, to)
+                platform.toast(if (to.size == 1) "Mensagem encaminhada" else "Mensagem encaminhada para ${to.size} conversas")
+                forwarding = null
             }
         }
         scheduling?.let { text ->
@@ -491,9 +536,9 @@ private val Message.canQuote
     get() = delivery != Delivery.Pending && delivery != Delivery.Failed &&
         content.isReportable
 
-/** O que está sendo respondido, acima do campo de mensagem. */
+/** O que está sendo respondido ou editado, acima do campo de mensagem. */
 @Composable
-private fun ReplyBar(author: String, text: String, onCancel: () -> Unit) {
+private fun QuoteBar(title: String, text: String, cancelLabel: String, onCancel: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -504,10 +549,10 @@ private fun ReplyBar(author: String, text: String, onCancel: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f).padding(vertical = 7.dp)) {
-            Text("Respondendo a $author", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PhupColors.Accent)
+            Text(title, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold, color = PhupColors.Accent)
             Text(text, style = MaterialTheme.typography.bodyMedium, color = PhupColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        RoundButton(PhupIcons.Close, "Cancelar resposta", onCancel, tint = PhupColors.Muted)
+        RoundButton(PhupIcons.Close, cancelLabel, onCancel, tint = PhupColors.Muted)
     }
 }
 
@@ -518,6 +563,8 @@ private fun MessageOptions(
     message: Message,
     canAnswer: Boolean,
     onReply: () -> Unit,
+    onForward: (() -> Unit)?,
+    onEdit: (() -> Unit)?,
     onReact: (String?) -> Unit,
     canEraseForAll: Boolean,
     onSaveFile: (path: String, name: String) -> Unit,
@@ -544,6 +591,18 @@ private fun MessageOptions(
                 }
                 ActionRow(PhupIcons.Reply, "Responder") {
                     onReply()
+                    onDismiss()
+                }
+            }
+            if (onForward != null) {
+                ActionRow(PhupIcons.Forward, "Encaminhar") {
+                    onForward()
+                    onDismiss()
+                }
+            }
+            if (onEdit != null) {
+                ActionRow(PhupIcons.Pencil, "Editar") {
+                    onEdit()
                     onDismiss()
                 }
             }
@@ -820,6 +879,7 @@ private fun Bubble(
                     modifier = if (framed) Modifier.padding(start = 7.dp, top = 3.dp, bottom = 3.dp) else Modifier,
                 )
             }
+            if (message.forwarded) Forwarded(mine, if (framed) Modifier.padding(start = 7.dp, top = 3.dp, bottom = 3.dp) else Modifier)
             message.replyTo?.let { Quote(it, mine, onQuote) }
             when (content) {
                 is Content.Text -> if (big) {
@@ -849,7 +909,7 @@ private fun Bubble(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    message.time,
+                    if (message.edited) "Editada, ${message.time}" else message.time,
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Normal,
                     color = if (mine) PhupColors.MineMuted else PhupColors.Muted,
@@ -874,6 +934,15 @@ private fun Bubble(
         if (message.reactions.isNotEmpty()) {
             ReactionPill(message.reactions, onReactions, Modifier.padding(horizontal = 8.dp).offset(y = (-5).dp))
         }
+    }
+}
+
+@Composable
+private fun Forwarded(mine: Boolean, modifier: Modifier) {
+    val color = if (mine) PhupColors.MineMuted else PhupColors.Muted
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Icon(PhupIcons.Forward, contentDescription = null, tint = color, modifier = Modifier.size(13.dp))
+        Text("Encaminhada", style = MaterialTheme.typography.labelMedium, fontStyle = FontStyle.Italic, color = color)
     }
 }
 
@@ -909,6 +978,11 @@ private fun Composer(
     repository: ChatRepository,
     backdrop: Backdrop,
     recorder: AudioRecorder,
+    state: TextFieldState,
+    /** A mensagem que está sendo corrigida, com o texto dela já em [state]. */
+    editing: Message?,
+    onEdit: (text: String) -> Unit,
+    onCancelEdit: () -> Unit,
     onType: () -> Unit,
     onSend: (text: String, preview: Boolean) -> Unit,
     onSchedule: ((String) -> Unit)?,
@@ -923,15 +997,15 @@ private fun Composer(
     onPhoto: (FileDraft) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val state = rememberTextFieldState()
     val draft = state.text
+    val correcting by rememberUpdatedState(editing != null)
     LaunchedEffect(clearWhen) { if (clearWhen > 0) state.clearText() }
     LaunchedEffect(state) {
-        snapshotFlow { state.text.toString() }.drop(1).collect { if (it.isNotBlank()) onType() }
+        snapshotFlow { state.text.toString() }.drop(1).collect { if (it.isNotBlank() && !correcting) onType() }
     }
-    val link = rememberDraftLink(repository.linkPreviews) { state.text.toString() }
+    val link = rememberDraftLink(repository.linkPreviews) { if (correcting) "" else state.text.toString() }
     val recording = recorder.active
-    val canSend = recording || draft.isNotBlank()
+    val canSend = recording || editing != null || draft.isNotBlank()
     val platform = rememberPlatform()
     val scope = rememberCoroutineScope()
     val focus = LocalFocusManager.current
@@ -943,7 +1017,14 @@ private fun Composer(
     val ime = with(density) { (WindowInsets.ime.getBottom(this) - WindowInsets.navigationBars.getBottom(this)).toDp() }
     var panelHeight by rememberSaveable { mutableFloatStateOf(300f) }
     if (!panel && ime.value > panelHeight) panelHeight = ime.value.coerceAtMost(360f)
+    BackHandler(editing != null) { onCancelEdit() }
     BackHandler(panel) { panel = false }
+    LaunchedEffect(editing?.id) {
+        if (editing == null || recorder.active) return@LaunchedEffect
+        repeat(2) { withFrameNanos {} } // até as opções da mensagem saírem da frente
+        field.requestFocus()
+        keyboard?.show()
+    }
     LaunchedEffect(recording) { if (recording) panel = false }
     val pasting = pictureReceiver { if (it.type == FileType.Photo) onPhoto(it) else onSendFile(it) }
     val glass = Modifier
@@ -979,14 +1060,14 @@ private fun Composer(
                         .onFocusChanged { if (it.isFocused) panel = false },
                     decorator = { inner ->
                         Row(glass, verticalAlignment = Alignment.CenterVertically) {
-                            RoundButton(PhupIcons.Plus, "Anexar", onAttach, tint = PhupColors.Accent)
-                            Box(Modifier.weight(1f)) {
+                            if (editing == null) RoundButton(PhupIcons.Plus, "Anexar", onAttach, tint = PhupColors.Accent)
+                            Box(Modifier.weight(1f).padding(start = if (editing == null) 0.dp else 12.dp)) {
                                 if (draft.isEmpty()) {
                                     Text("Mensagem", style = MaterialTheme.typography.bodyLarge, color = PhupColors.Muted)
                                 }
                                 inner()
                             }
-                            if (onSchedule != null && draft.isNotBlank()) {
+                            if (onSchedule != null && editing == null && draft.isNotBlank()) {
                                 RoundButton(PhupIcons.Clock, "Agendar", { onSchedule(draft.toString()) }, tint = PhupColors.Accent)
                             }
                             RoundButton(
@@ -1025,6 +1106,7 @@ private fun Composer(
                         when {
                             recording -> recorder.finish()?.let(onSendFile)
                                 ?: platform.toast("Gravação muito curta")
+                            editing != null -> if (draft.isBlank()) platform.toast("Escreva o texto ou cancele a edição") else onEdit(draft.toString())
                             canSend -> {
                                 onSend(state.text.toString(), !link.dismissed)
                                 state.clearText()
@@ -1034,8 +1116,8 @@ private fun Composer(
                     },
             ) {
                 Icon(
-                    if (canSend) PhupIcons.Send else PhupIcons.Mic,
-                    contentDescription = if (canSend) "Enviar" else "Gravar áudio",
+                    if (editing != null && !recording) PhupIcons.Tick else if (canSend) PhupIcons.Send else PhupIcons.Mic,
+                    contentDescription = if (editing != null && !recording) "Salvar edição" else if (canSend) "Enviar" else "Gravar áudio",
                     tint = PhupColors.OnAction,
                     modifier = Modifier.size(21.dp),
                 )

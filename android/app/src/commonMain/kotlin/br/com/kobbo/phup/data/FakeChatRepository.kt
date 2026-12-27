@@ -173,6 +173,10 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
         all.map { group -> group.copy(moments = group.moments.map { if (it.id == id) it.copy(seen = true) else it }) }
     }
 
+    override fun edit(chatId: String, messageId: String, text: String) = error("indisponível na demonstração")
+
+    override fun forward(chatId: String, messageId: String, to: List<String>) = error("indisponível na demonstração")
+
     override fun react(chatId: String, messageId: String, emoji: String?) = Unit
 
     override fun replyToMoment(id: String, text: String) = Unit
