@@ -8,6 +8,7 @@ val Content.searchable: List<String>
     get() = when (this) {
         is Content.Text -> listOfNotNull(text, link?.title)
         is Content.Photo -> listOf(caption)
+        is Content.Video -> listOf(caption)
         is Content.File -> listOf(name)
         // O número também sem espaços nem traços, como muita gente escreve.
         is Content.Person -> listOf(contact.name) + contact.phones + contact.phones.map { phone -> phone.filter { it.isDigit() } }

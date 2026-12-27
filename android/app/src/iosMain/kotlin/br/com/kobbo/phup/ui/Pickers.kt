@@ -2,8 +2,11 @@ package br.com.kobbo.phup.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asSkiaBitmap
@@ -25,10 +28,13 @@ import br.com.kobbo.phup.media.chooseFromGallery
 import br.com.kobbo.phup.media.choosePhone
 import br.com.kobbo.phup.media.deleteFile
 import br.com.kobbo.phup.media.hasCamera
+import br.com.kobbo.phup.media.recordVideo
 import br.com.kobbo.phup.media.takePhoto
 import br.com.kobbo.phup.media.temporaryPlace
 import br.com.kobbo.phup.media.toDraft
+import br.com.kobbo.phup.media.videoDraft
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.io.IOException
@@ -42,19 +48,23 @@ import platform.AVFoundation.AVMediaTypeVideo
 import platform.AVFoundation.authorizationStatusForMediaType
 import platform.Foundation.NSBundle
 
-/** Tira uma foto. A primeira vez, quem pergunta se pode é o próprio iPhone. */
-private suspend fun photograph(side: Int): FileDraft? {
+/** A primeira vez, quem pergunta se pode usar a câmera é o próprio iPhone. */
+private fun checkCamera() {
     if (!hasCamera()) throw FileProblem("Este aparelho não tem câmera")
     val permission = AVCaptureDevice.authorizationStatusForMediaType(AVMediaTypeVideo)
     if (permission == AVAuthorizationStatusDenied || permission == AVAuthorizationStatusRestricted) {
         throw FileProblem("Libere a câmera para o Phup nos Ajustes do iPhone")
     }
+}
+
+private suspend fun photograph(side: Int): FileDraft? {
+    checkCamera()
     return takePhoto()?.let { toDraft(it, side) }
 }
 
 /** Faz [block] e mostra o que deu errado, se algo deu. */
-private fun CoroutineScope.attempt(block: suspend () -> Unit) {
-    launch {
+private fun CoroutineScope.attempt(block: suspend () -> Unit): Job {
+    return launch {
         try {
             block()
         } catch (e: FileProblem) {
@@ -71,15 +81,43 @@ actual fun PhotoSourceSheet(
     more: @Composable () -> Unit,
     gifs: Boolean,
     side: Int,
+    onVideo: ((FileDraft) -> Unit)?,
     onPhoto: (FileDraft) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     val deliver by rememberUpdatedState(onPhoto)
+    val deliverVideo by rememberUpdatedState(onVideo)
+    // `null` se nenhum vídeo está sendo preparado.
+    var progress by remember { mutableStateOf<Float?>(null) }
+    var work by remember { mutableStateOf<Job?>(null) }
+
+    suspend fun prepare(source: LocalFile) {
+        progress = 0f
+        deliverVideo?.invoke(videoDraft(source) { progress = it })
+    }
+
+    /** O aviso some no fim, tenha dado certo ou não. */
+    fun start(block: suspend () -> Unit) {
+        work = scope.attempt { try { block() } finally { progress = null } }
+    }
+
+    progress?.let { PreparingVideo(it, onCancel = { work?.cancel() }) }
     if (!open) return
     SourceSheet(
         onDismiss,
-        onGallery = { scope.attempt { chooseFromGallery()?.let { deliver(toDraft(it, side, gifs)) } } },
+        onGallery = {
+            start {
+                val chosen = chooseFromGallery(videos = onVideo != null, onVideo = { progress = 0f })
+                if (chosen?.isVideo == true) prepare(chosen.file) else if (chosen != null) deliver(toDraft(chosen, side, gifs))
+            }
+        },
         onCamera = { scope.attempt { photograph(side)?.let { deliver(it) } } },
+        onRecord = if (onVideo == null) null else ({
+            start {
+                checkCamera()
+                recordVideo()?.let { prepare(it) }
+            }
+        }),
         onRemove, more,
     )
 }

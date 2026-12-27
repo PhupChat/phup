@@ -27,7 +27,7 @@ import platform.Foundation.NSURL
 import platform.darwin.NSObject
 
 /** Devolve o som aos outros apps, que voltam a tocar o que tocavam. */
-private fun releaseSound() {
+internal fun releaseSound() {
     AVAudioSession.sharedInstance().setActive(false, AVAudioSessionSetActiveOptionNotifyOthersOnDeactivation, null)
 }
 

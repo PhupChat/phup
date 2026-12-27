@@ -60,6 +60,7 @@ import br.com.kobbo.phup.data.ReportReason
 import br.com.kobbo.phup.data.SentDto
 import br.com.kobbo.phup.data.SharedContact
 import br.com.kobbo.phup.data.Snapshot
+import br.com.kobbo.phup.data.videoFileName
 import br.com.kobbo.phup.data.StoredBackup
 import br.com.kobbo.phup.data.StoredChat
 import br.com.kobbo.phup.data.StoredMoments
@@ -2217,6 +2218,80 @@ class RemoteChatRepositoryTest {
         beto.repository.eraseMessage(CHAT, beto.messages[1].id, everyone = false)
         advanceTimeBy(1_000)
         assertEquals(0, server.files.size)
+    }
+
+    private fun video(bytes: ByteArray, poster: ByteArray? = byteArrayOf(1, 2, 3)) = FileDraft(
+        FileType.Video, File.createTempFile("video", ".mp4").apply { writeBytes(bytes) }.path, 720, 1280, durationMs = 65_000, poster = poster,
+    )
+
+    private val Phone.video get() = messages.firstNotNullOf { it.content as? Content.Video }
+
+    @Test
+    fun `video chega com miniatura e legenda e o grande espera um toque`() = runTest {
+        val (ana, beto) = phones()
+        val bytes = ByteArray(11 * 1024 * 1024) { 7 }
+        ana.repository.sendFile(CHAT, video(bytes), " Olha o mar! ")
+        advanceTimeBy(120_000)
+        for (phone in listOf(ana, beto)) {
+            assertEquals(listOf("Olha o mar!"), phone.texts)
+            assertEquals(720f / 1280, phone.video.aspect)
+            assertEquals(65_000L, phone.video.durationMs)
+            assertEquals(listOf<Byte>(1, 2, 3), File(phone.video.poster!!).readBytes().toList())
+        }
+        assertEquals(MediaFile.Waiting, beto.video.file)
+        beto.repository.download(CHAT, beto.messages.single().id)
+        advanceTimeBy(1_000)
+        val path = (beto.video.file as MediaFile.Ready).path
+        assertTrue(path.endsWith(".mp4"))
+        assertTrue(bytes.contentEquals(File(path).readBytes()))
+        assertEquals(0, server.files.size)
+
+        val poster = File(beto.video.poster!!)
+        beto.repository.eraseMessage(CHAT, beto.messages.single().id, everyone = false)
+        runCurrent()
+        assertFalse(poster.exists() || File(path).exists())
+    }
+
+    @Test
+    fun `video encaminhado leva a miniatura e a legenda pode ser corrigida`() = runTest {
+        val (ana, beto) = phones()
+        ana.repository.sendFile(CHAT, video(byteArrayOf(9)), "Olha o mra")
+        runCurrent()
+        ana.repository.edit(CHAT, ana.messages.single().id, "Olha o mar")
+        advanceTimeBy(5_000)
+        assertEquals(listOf("Olha o mar"), beto.texts)
+        assertTrue(beto.messages.single().canForward)
+        val notes = beto.repository.openSelfChat()
+        beto.repository.forward(CHAT, beto.messages.single().id, listOf(notes))
+        runCurrent()
+        // Apagar a original não estraga a cópia.
+        beto.repository.eraseMessage(CHAT, beto.messages.single().id, everyone = false)
+        runCurrent()
+        val copy = beto.chat(notes).messages.single().content as Content.Video
+        assertEquals("Olha o mar", copy.caption)
+        assertEquals(listOf<Byte>(1, 2, 3), File(copy.poster!!).readBytes().toList())
+        assertEquals(listOf<Byte>(9), File((copy.file as MediaFile.Ready).path).readBytes().toList())
+    }
+
+    @Test
+    fun `video sem miniatura e com legenda enorme tambem chega`() = runTest {
+        val (ana, beto) = phones()
+        val caption = "é".repeat(1_000)
+        ana.repository.sendFile(CHAT, video(byteArrayOf(1), poster = null), "")
+        ana.repository.sendFile(CHAT, video(byteArrayOf(2), poster = ByteArray(MAX_LINK_PICTURE)), caption)
+        advanceTimeBy(60_000)
+        assertEquals(listOf("Vídeo", caption), beto.texts)
+        assertEquals(null, beto.video.poster)
+        assertTrue(beto.messages.all { (it.content as Content.Video).file is MediaFile.Ready })
+    }
+
+    @Test
+    fun `o nome do video leva a legenda para as versoes antigas`() {
+        assertEquals("Vídeo.mp4", videoFileName(" "))
+        assertEquals("Olha o mar 1 2.mp4", videoFileName("Olha\no mar 1/2"))
+        val long = videoFileName("a".repeat(900))
+        assertEquals(120, long.length)
+        assertTrue(long.endsWith(".mp4"))
     }
 
     @Test

@@ -101,7 +101,7 @@ class StoredMessage(
     val isPlain get() = kind == Kind.Text || kind == Kind.Location || kind == Kind.Contact || kind == Kind.Gif || file != null
 
     /** Dá para trocar o texto dela, ou a legenda. */
-    val canEdit get() = !forwarded && (kind == Kind.Text || (kind == Kind.Photo && text.isNotEmpty()))
+    val canEdit get() = !forwarded && (kind == Kind.Text || ((kind == Kind.Photo || file?.video == true) && text.isNotEmpty()))
 
     /** Nunca foi cifrada, então ninguém a recebeu. Uma que voltou para a fila pode já estar com alguém. */
     val untouched get() = serverId == null && payload == null && generation == 0
@@ -227,6 +227,10 @@ data class StoredFile(
     val received: Long = 0,
     /** Se for para baixar sem esperar a pessoa pedir. */
     val wanted: Boolean = true,
+    /** Um arquivo que toca na conversa. A legenda fica no texto da mensagem. */
+    val video: Boolean = false,
+    /** A miniatura do vídeo está neste aparelho. */
+    val poster: Boolean = false,
 )
 
 /** Foto de uma pessoa ou de um grupo. Sem [file], ela foi removida. */

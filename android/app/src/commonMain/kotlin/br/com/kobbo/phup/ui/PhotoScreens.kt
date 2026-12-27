@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.FileType
 import br.com.kobbo.phup.media.MovingPicture
+import br.com.kobbo.phup.media.VideoPlayer
 import br.com.kobbo.phup.media.deleteFile
 import br.com.kobbo.phup.media.rememberPhoto
 import br.com.kobbo.phup.media.toPortrait
@@ -81,7 +82,7 @@ fun SourceRow(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
-/** A foto em tela cheia, antes de enviar, com espaço para a legenda. */
+/** A foto ou o vídeo em tela cheia, antes de enviar, com espaço para a legenda. */
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
 fun PhotoPreview(
@@ -98,12 +99,14 @@ fun PhotoPreview(
     Column(
         Modifier.fillMaxSize().background(PhupColors.Ink).pointerInput(Unit) { detectTapGestures {} },
     ) {
-        RoundButton(PhupIcons.Close, "Descartar foto", onCancel, Modifier.statusBarsPadding().padding(8.dp), tint = Color.White)
-        val image by rememberPhoto(photo.source, 1600)
+        RoundButton(PhupIcons.Close, if (photo.type == FileType.Video) "Descartar vídeo" else "Descartar foto", onCancel, Modifier.statusBarsPadding().padding(8.dp), tint = Color.White)
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
             if (photo.type == FileType.Gif) {
                 MovingPicture(photo.source, "GIF escolhido", Modifier.fillMaxSize())
+            } else if (photo.type == FileType.Video) {
+                VideoPlayer(photo.source, Modifier.fillMaxSize())
             } else {
+                val image by rememberPhoto(photo.source, 1600)
                 image?.let { Image(it, "Foto escolhida", Modifier.fillMaxSize(), contentScale = ContentScale.Fit) }
             }
         }
@@ -149,7 +152,14 @@ fun PhotoPreview(
 /** De onde vem a foto. O que cada escolha abre é de cada celular. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SourceSheet(onDismiss: () -> Unit, onGallery: () -> Unit, onCamera: () -> Unit, onRemove: (() -> Unit)?, more: @Composable () -> Unit) {
+fun SourceSheet(
+    onDismiss: () -> Unit,
+    onGallery: () -> Unit,
+    onCamera: () -> Unit,
+    onRecord: (() -> Unit)?,
+    onRemove: (() -> Unit)?,
+    more: @Composable () -> Unit,
+) {
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White) {
         SourceRow(PhupIcons.Gallery, "Galeria") {
             onDismiss()
@@ -158,6 +168,12 @@ fun SourceSheet(onDismiss: () -> Unit, onGallery: () -> Unit, onCamera: () -> Un
         SourceRow(PhupIcons.Camera, "Câmera") {
             onDismiss()
             onCamera()
+        }
+        if (onRecord != null) {
+            SourceRow(PhupIcons.Video, "Gravar vídeo") {
+                onDismiss()
+                onRecord()
+            }
         }
         more()
         if (onRemove != null) {

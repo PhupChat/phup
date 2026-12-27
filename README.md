@@ -15,6 +15,7 @@ App de conversas da Kobbo.
 - O servidor é uma fila: guarda o envelope cifrado e o apaga quando ele chega. **O histórico existe só no aparelho**, em SQLite.
 - Fotos e áudios são cifrados no aparelho com uma chave própria (AES-256-GCM), que viaja dentro da mensagem. O servidor guarda os bytes cifrados até todas as pessoas da conversa baixarem, por no máximo 30 dias.
 - Um arquivo (até 100 MB) vai do mesmo jeito, em partes de 2 MB, para uma falha de rede não recomeçar tudo. Até 10 MB ele baixa sozinho; acima disso, espera um toque.
+- Um vídeo é um arquivo que toca na conversa. Antes de sair, o aparelho o regrava em H.264 com até 720 pontos no lado menor e cerca de 2 Mbps, sem o lugar da gravação, e a miniatura vai dentro da mensagem. O limite é de 10 minutos. As versões até a 1.4 o recebem como um arquivo `.mp4`, com a legenda no nome.
 - A localização em tempo real começa com uma mensagem cifrada, que leva uma chave própria. As posições seguintes não são mensagens: cada uma substitui a anterior no servidor, cifrada com essa chave, e some depois do prazo. O caminho percorrido não fica guardado.
 - Stickers e GIFs da galeria ou do teclado vão como as fotos. Um GIF da busca é diferente: o Klipy exige que cada aparelho o carregue direto dele, então a mensagem cifrada leva só o endereço, e quem abre a conversa mostra o próprio IP ao Klipy. O app recusa endereços de qualquer outro lugar.
 - A prévia de um link é montada pelo aparelho de quem manda e vai dentro da mensagem cifrada. O servidor não vê o link, e quem recebe não visita a página. O site conhece o endereço IP de quem escreveu o link, e dá para desligar isso em Você > Privacidade.
@@ -44,7 +45,7 @@ O que ela não cobre:
 - O servidor sabe quem conversa com quem, quem está em cada grupo, quando e o tamanho aproximado das mensagens.
 - Quem está no grupo é o servidor que diz. Um servidor mal-intencionado poderia incluir alguém, mas não em segredo: a pessoa aparece na lista e em um aviso na conversa.
 - O banco do aparelho não tem senha própria: depende do bloqueio de tela e da proteção do Android.
-- Sem o backup ligado, perder o aparelho é perder as conversas. As fotos, os áudios e os arquivos delas nunca entram no backup.
+- Sem o backup ligado, perder o aparelho é perder as conversas. As fotos, os vídeos, os áudios e os arquivos delas nunca entram no backup.
 - O servidor pode apagar o backup ou devolver um mais antigo, mas não abri-lo nem alterá-lo. A proteção depende da força da senha.
 - O projeto não passou por auditoria externa.
 
@@ -202,6 +203,7 @@ O servidor manda à Apple sempre o mesmo texto, "Nova mensagem". Quem troca esse
 6. Arquivos e localização em tempo real (pronto)
 7. Conversas fixadas, listas e contatos do celular (pronto)
 8. Emojis, stickers e GIFs (pronto; a busca de GIFs precisa da variável `KLIPY_KEY`)
+9. Vídeos na conversa, da galeria ou da câmera (pronto)
 
 Os emojis em português vêm do Emojibase (licença MIT). Os stickers são desenhos próprios, gerados por `android/stickers/gerar.py`. As fontes Figtree e Gabarito são distribuídas sob a SIL Open Font License (`android/LICENSE-*.txt`).
 

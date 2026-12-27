@@ -49,7 +49,9 @@ import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
 import platform.UIKit.UIImagePickerController
 import platform.UIKit.UIImagePickerControllerDelegateProtocol
+import platform.UIKit.UIImagePickerControllerMediaURL
 import platform.UIKit.UIImagePickerControllerOriginalImage
+import platform.UIKit.UIImagePickerControllerQualityTypeHigh
 import platform.UIKit.UIImagePickerControllerSourceType
 import platform.UIKit.UIRectFill
 import platform.UIKit.UINavigationControllerDelegateProtocol
@@ -65,6 +67,7 @@ private const val LINK_MINIMUM = 64
 private const val MAX_FILES = 10
 private const val GIF = "com.compuserve.gif"
 private const val IMAGE = "public.image"
+private const val MOVIE = "public.movie"
 
 /** O que saiu errado, pronto para mostrar. */
 class FileProblem(override val message: String) : IOException(message)
@@ -86,16 +89,18 @@ internal fun <T> CancellableContinuation<T>.answer(value: T) {
     if (isActive) resume(value)
 }
 
-/** A cópia de uma imagem escolhida na galeria. Quem recebe apaga. */
-internal class Chosen(val file: LocalFile, val isGif: Boolean)
+/** A cópia de uma imagem ou, se [isVideo], de um vídeo escolhido na galeria. Quem recebe apaga. */
+internal class Chosen(val file: LocalFile, val isGif: Boolean, val isVideo: Boolean = false)
 
 /**
  * Abre a galeria. O iPhone entrega só a imagem escolhida, então o app não precisa da permissão de
- * ver as fotos. `null` se a pessoa desistiu.
+ * ver as fotos. `null` se a pessoa desistiu. Copiar um vídeo pode demorar, e [onVideo] avisa antes.
  */
-internal suspend fun chooseFromGallery(): Chosen? {
+internal suspend fun chooseFromGallery(videos: Boolean = false, onVideo: () -> Unit = {}): Chosen? {
     val provider = ask<NSItemProvider?> { reply ->
-        val configuration = PHPickerConfiguration().apply { filter = PHPickerFilter.imagesFilter }
+        val configuration = PHPickerConfiguration().apply {
+            filter = if (videos) PHPickerFilter.anyFilterMatchingSubfilters(listOf(PHPickerFilter.imagesFilter, PHPickerFilter.videosFilter)) else PHPickerFilter.imagesFilter
+        }
         val delegate = object : NSObject(), PHPickerViewControllerDelegateProtocol {
             override fun picker(picker: PHPickerViewController, didFinishPicking: List<*>) {
                 picker.dismissViewControllerAnimated(true, null)
@@ -106,10 +111,15 @@ internal suspend fun chooseFromGallery(): Chosen? {
         delegate
     } ?: return null
     val isGif = provider.hasItemConformingToTypeIdentifier(GIF)
+    // Uma Live Photo tem os dois, e segue como foto.
+    val isVideo = videos && !provider.hasItemConformingToTypeIdentifier(IMAGE) && provider.hasItemConformingToTypeIdentifier(MOVIE)
+    if (isVideo) onVideo()
+    val type = if (isVideo) MOVIE else if (isGif) GIF else IMAGE
     val copy = suspendCancellableCoroutine<LocalFile?> { reply ->
-        provider.loadFileRepresentationForTypeIdentifier(if (isGif) GIF else IMAGE) { url, _ ->
+        provider.loadFileRepresentationForTypeIdentifier(type) { url, _ ->
             // O original some assim que esta função termina.
-            val target = temporaryPlace("imagem-${newId()}")
+            // O iPhone reconhece um vídeo pela extensão.
+            val target = temporaryPlace(if (isVideo) "video-${newId()}.${url?.pathExtension ?: "mov"}" else "imagem-${newId()}")
             val done = try {
                 url?.path?.let { LocalFile(it).copyTo(target) } != null
             } catch (_: IOException) {
@@ -119,16 +129,25 @@ internal suspend fun chooseFromGallery(): Chosen? {
             reply.answer(target.takeIf { done })
         }
     }
-    return Chosen(copy ?: throw FileProblem("Não foi possível abrir a imagem"), isGif)
+    return Chosen(copy ?: throw FileProblem(if (isVideo) "Não foi possível abrir o vídeo" else "Não foi possível abrir a imagem"), isGif, isVideo)
 }
 
 internal fun hasCamera() = UIImagePickerController.isSourceTypeAvailable(UIImagePickerControllerSourceType.UIImagePickerControllerSourceTypeCamera)
 
-internal suspend fun takePhoto(): UIImage? = ask { reply ->
+internal suspend fun takePhoto(): UIImage? = openCamera({ it[UIImagePickerControllerOriginalImage] as? UIImage })
+
+/** O vídeo gravado, em uma pasta temporária. O iPhone pede o microfone na primeira vez. */
+internal suspend fun recordVideo(): LocalFile? = openCamera({ info -> (info[UIImagePickerControllerMediaURL] as? NSURL)?.path?.let(::LocalFile) }) {
+    it.mediaTypes = listOf(MOVIE)
+    it.videoQuality = UIImagePickerControllerQualityTypeHigh
+    it.videoMaximumDuration = MAX_VIDEO_MS / 1_000.0
+}
+
+private suspend fun <T> openCamera(read: (Map<Any?, *>) -> T?, prepare: (UIImagePickerController) -> Unit = {}): T? = ask { reply ->
     val delegate = object : NSObject(), UIImagePickerControllerDelegateProtocol, UINavigationControllerDelegateProtocol {
         override fun imagePickerController(picker: UIImagePickerController, didFinishPickingMediaWithInfo: Map<Any?, *>) {
             picker.dismissViewControllerAnimated(true, null)
-            reply.answer(didFinishPickingMediaWithInfo[UIImagePickerControllerOriginalImage] as? UIImage)
+            reply.answer(read(didFinishPickingMediaWithInfo))
         }
 
         override fun imagePickerControllerDidCancel(picker: UIImagePickerController) {
@@ -138,6 +157,7 @@ internal suspend fun takePhoto(): UIImage? = ask { reply ->
     }
     val camera = UIImagePickerController()
     camera.sourceType = UIImagePickerControllerSourceType.UIImagePickerControllerSourceTypeCamera
+    prepare(camera)
     camera.delegate = delegate
     present(camera)
     delegate

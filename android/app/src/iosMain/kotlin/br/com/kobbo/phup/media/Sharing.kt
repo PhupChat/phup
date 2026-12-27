@@ -56,7 +56,14 @@ internal fun shareFile(path: String, name: String) {
 /** O iPhone pede a permissão de guardar fotos na primeira vez. */
 internal fun saveToGallery(path: String) {
     val image = UIImage.imageWithContentsOfFile(path) ?: return IosPlatform.toast("Não foi possível salvar a foto")
-    PHPhotoLibrary.sharedPhotoLibrary().performChanges({ PHAssetChangeRequest.creationRequestForAssetFromImage(image) }) { done, _ ->
-        main.launch { IosPlatform.toast(if (done) "Foto salva" else "Não foi possível salvar a foto") }
-    }
+    addToGallery("Foto salva", "Não foi possível salvar a foto") { PHAssetChangeRequest.creationRequestForAssetFromImage(image) }
 }
+
+internal fun saveVideoToGallery(path: String) = addToGallery("Vídeo salvo", "Não foi possível salvar o vídeo") {
+    PHAssetChangeRequest.creationRequestForAssetFromVideoAtFileURL(NSURL.fileURLWithPath(path))
+}
+
+private fun addToGallery(saved: String, problem: String, change: () -> Unit) =
+    PHPhotoLibrary.sharedPhotoLibrary().performChanges({ change() }) { done, _ ->
+        main.launch { IosPlatform.toast(if (done) saved else problem) }
+    }
