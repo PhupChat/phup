@@ -12,7 +12,7 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use crate::{
-    App, accounts, chats,
+    App, accounts, age, chats,
     error::{Error, Result},
     users::User,
 };
@@ -195,14 +195,22 @@ pub async fn verify(
     let mut tx = app.db.begin().await?;
     accounts::check_suspended(&mut tx, &app.secret, &email).await?;
     let terms = body.terms.map(|t| t.chars().take(20).collect::<String>());
+    // A conta da revisão da loja não tem documento a mostrar.
+    let reviewer = app
+        .review
+        .as_ref()
+        .is_some_and(|(reviewer, _)| *reviewer == email);
+    let deadline = (app.documents.is_some() && !reviewer).then_some(age::HOURS);
     let user = sqlx::query_as::<_, User>(
-        "INSERT INTO users (email, terms, terms_at) VALUES ($1, $2, CASE WHEN $2 IS NOT NULL THEN now() END)
+        "INSERT INTO users (email, terms, terms_at, verify_by)
+         VALUES ($1, $2, CASE WHEN $2 IS NOT NULL THEN now() END, now() + make_interval(hours => $3))
          ON CONFLICT (email) DO UPDATE SET terms = coalesce(excluded.terms, users.terms),
              terms_at = coalesce(excluded.terms_at, users.terms_at)
          RETURNING id, username, name",
     )
     .bind(&email)
     .bind(terms)
+    .bind(deadline)
     .fetch_one(&mut *tx)
     .await?;
     let token = hex::encode(rand::rng().random::<[u8; 32]>());

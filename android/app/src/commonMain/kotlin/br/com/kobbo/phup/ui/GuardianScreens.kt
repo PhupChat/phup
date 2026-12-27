@@ -40,13 +40,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import br.com.kobbo.phup.data.ApiException
 import br.com.kobbo.phup.data.ApprovalDto
 import br.com.kobbo.phup.data.GuardianCodeDto
 import br.com.kobbo.phup.data.GuardianState
 import br.com.kobbo.phup.data.Guardianship
 import br.com.kobbo.phup.data.WardDto
 import br.com.kobbo.phup.data.asGuardianCode
+import br.com.kobbo.phup.data.nowMillis
 import br.com.kobbo.phup.data.origin
 import br.com.kobbo.phup.data.shownName
 import br.com.kobbo.phup.data.title
@@ -55,8 +55,11 @@ import kotlinx.coroutines.delay
 
 const val AGE_REASON = "Fotografe o seu RG ou a sua CNH. As fotos servem só para ler a data de nascimento, e o Phup não as guarda."
 
-/** Sem o serviço de leitura, ou depois de muitas tentativas, a pessoa não fica presa aqui. */
-private val CAN_WAIT = setOf("documents_failed", "documents_limit", "documents_off")
+/** O que acontece com o prazo, para quem ainda não confirmou a idade. */
+fun GuardianState.deadlineNote(): String? = when {
+    late -> "O prazo acabou. Você ainda lê as suas conversas, mas só volta a escrever e ligar depois de confirmar."
+    else -> timeLeft(nowMillis())?.let { "$it. Depois disso, você só escreve e liga se confirmar." }
+}
 
 @Composable
 private fun GuardianPage(title: String, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
@@ -96,13 +99,15 @@ fun AgeScreen(guardianship: Guardianship, onBack: () -> Unit) {
     BackHandler(onBack = leave)
     GuardianPage("Confirmar idade", leave) {
         GuardianCard {
+            val state by guardianship.state.collectAsStateWithLifecycle()
             Text(AGE_REASON, style = MaterialTheme.typography.bodyLarge)
+            state?.deadlineNote()?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
             DocumentForm(guardianship, onLater = null, onDone = onBack)
         }
     }
 }
 
-/** As fotos do documento e o envio. Com [onLater], oferece seguir sem isso se a leitura falhar do nosso lado. */
+/** As fotos do documento e o envio. Com [onLater], dá para deixar para depois. */
 @Composable
 fun DocumentForm(guardianship: Guardianship, onLater: (() -> Unit)?, onDone: () -> Unit) {
     val photos = rememberDocumentPhotos()
@@ -111,7 +116,6 @@ fun DocumentForm(guardianship: Guardianship, onLater: (() -> Unit)?, onDone: () 
     var back by rememberSaveable { mutableStateOf<String?>(null) }
     var choosing by rememberSaveable { mutableStateOf(false) }
     var choosingBack by rememberSaveable { mutableStateOf(false) }
-    var canWait by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         // O Android pode ter limpado a pasta temporária; e uma foto esquecida aqui não deve ficar.
@@ -146,18 +150,13 @@ fun DocumentForm(guardianship: Guardianship, onLater: (() -> Unit)?, onDone: () 
     Problem(request.error)
     PhupButton("Enviar para conferir", enabled = front != null, busy = request.busy) {
         request.run {
-            try {
-                guardianship.sendDocument(photos.read(front ?: return@run), back?.let { photos.read(it) })
-            } catch (e: ApiException) {
-                canWait = e.code in CAN_WAIT
-                throw e
-            }
+            guardianship.sendDocument(photos.read(front ?: return@run), back?.let { photos.read(it) })
             photos.clear()
             onDone()
         }
     }
     if (request.busy) Text("A conferência pode levar até um minuto.", style = MaterialTheme.typography.bodyMedium, color = PhupColors.Muted)
-    if (canWait && onLater != null && !request.busy) {
+    if (onLater != null && !request.busy) {
         TextButton({
             photos.clear()
             onLater()

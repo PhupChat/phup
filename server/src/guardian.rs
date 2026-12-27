@@ -14,7 +14,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{
-    App,
+    App, age,
     auth::{Session, hash_token},
     chats,
     error::{Error, Result},
@@ -40,8 +40,9 @@ fn waiting_guardian() -> Error {
     )
 }
 
-/// Quem tem menos de 16 anos e ainda não tem guardião não conversa.
+/// Não conversa quem perdeu o prazo da idade, nem quem tem menos de 16 anos e ainda não tem guardião.
 pub async fn check_ready(db: &mut PgConnection, user: Uuid) -> Result<()> {
+    age::check_deadline(&mut *db, user).await?;
     let waiting: bool = sqlx::query_scalar(
         "SELECT coalesce(birth_date > current_date - interval '16 years', false)
              AND guardian_id IS NULL FROM users WHERE id = $1",
@@ -277,6 +278,8 @@ pub struct Status {
     adult: bool,
     /// Sem guardião, a conta não conversa.
     required: bool,
+    /// Segundos até o prazo para confirmar a idade; negativo se passou. Vazio sem prazo.
+    verify_in: Option<i64>,
     #[sqlx(skip)]
     guardian: Option<User>,
     /// Dá para confirmar a idade com um documento.
@@ -288,7 +291,9 @@ pub async fn status(State(app): State<App>, session: Session) -> Result<Json<Sta
     let mut status: Status = sqlx::query_as(
         "SELECT birth_date IS NOT NULL AS verified,
                 coalesce(birth_date <= current_date - interval '18 years', false) AS adult,
-                coalesce(birth_date > current_date - interval '16 years', false) AS required
+                coalesce(birth_date > current_date - interval '16 years', false) AS required,
+                CASE WHEN birth_date IS NULL
+                    THEN floor(extract(epoch FROM verify_by - now()))::bigint END AS verify_in
          FROM users WHERE id = $1",
     )
     .bind(session.user_id)

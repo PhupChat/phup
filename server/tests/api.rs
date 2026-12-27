@@ -1669,6 +1669,67 @@ async fn painel_busca_e_desconecta_contas(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn idade_tem_prazo_de_72_horas(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (ana, beto) = (server.person("ana").await, server.person("beto").await);
+    let left =
+        async |person: &Person| server.get("/guardian", &person.token).await["verify_in"].as_i64();
+    let hours = left(&ana).await.unwrap() as f64 / 3600.0;
+    assert!((71.9..=72.0).contains(&hours), "{hours}");
+
+    // Dentro do prazo, conversa normalmente.
+    let chat = server.chat(&ana, "beto").await;
+    server.publish(&beto, &["p1"]).await;
+    assert_eq!(server.open(&ana, &chat, 1).await.0, 204);
+    server.say(&ana, &chat, 1, "oi").await;
+
+    let late = "UPDATE users SET verify_by = now() - interval '1 minute' WHERE username = 'ana'";
+    sqlx::query(late).execute(&db).await.unwrap();
+    assert!(left(&ana).await.unwrap() < 0);
+    let path = format!("/chats/{chat}/messages");
+    let (_, body) = server.post(&path, &ana.token, message(1, "ei")).await;
+    assert_eq!(body["code"], "age_required");
+    assert_eq!(server.try_chat(&ana, "beto").await, "age_required");
+    let group = json!({ "usernames": ["beto"] });
+    let path = format!("/groups/{}", Uuid::new_v4());
+    let (_, body) = server.call(Method::PUT, &path, &ana.token, group).await;
+    assert_eq!(body["code"], "age_required");
+    // Ela ainda recebe o que os outros escrevem.
+    server.say(&beto, &chat, 1, "sumiu?").await;
+
+    // Entrar de novo não renova o prazo; o documento resolve.
+    sqlx::query("DELETE FROM login_requests")
+        .execute(&db)
+        .await
+        .unwrap();
+    let email = "ana@exemplo.com";
+    let code = server.code_for(email).await;
+    let body = json!({ "email": email, "code": code });
+    let (_, body) = server.post("/auth/verify", "", body).await;
+    let ana = Person {
+        id: ana.id,
+        token: body["token"].as_str().unwrap().to_owned(),
+    };
+    assert!(left(&ana).await.unwrap() < 0);
+    let (status, _) = server
+        .post("/age", &ana.token, photo(approved("1990-05-01", "Ana")))
+        .await;
+    assert_eq!(status, 204);
+    assert_eq!(left(&ana).await, None);
+    server.chat(&ana, "beto").await;
+
+    // Com a leitura desligada, ninguém tem prazo. Ao ligar, quem já tinha conta ganha 30 dias.
+    age::set_deadlines(&db, false, None).await.unwrap();
+    assert_eq!(left(&beto).await, None);
+    let review = Some("beto@exemplo.com");
+    age::set_deadlines(&db, true, review).await.unwrap();
+    assert_eq!(left(&beto).await, None);
+    age::set_deadlines(&db, true, None).await.unwrap();
+    let days = left(&beto).await.unwrap() as f64 / 86_400.0;
+    assert!((29.9..=30.0).contains(&days), "{days}");
+}
+
+#[sqlx::test]
 async fn painel_corrige_a_idade(db: PgPool) {
     let server = Server::start(db.clone()).await;
     let (leo, mae) = (server.person("leo").await, server.person("mae").await);
