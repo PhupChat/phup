@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -29,6 +30,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import platform.Foundation.NSURL
 import platform.Foundation.NSUserDefaults
+import platform.UIKit.UIAccessibilityIsVoiceOverRunning
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationOpenNotificationSettingsURLString
 import platform.UIKit.UIPasteboard
@@ -129,3 +131,12 @@ actual fun SystemBars(palette: Palette) = Unit
 
 @Composable
 actual fun LightStatusBarIcons() = Unit
+
+@Composable
+actual fun KeepScreenOn(on: Boolean) = DisposableEffect(on) {
+    UIApplication.sharedApplication.idleTimerDisabled = on
+    onDispose { UIApplication.sharedApplication.idleTimerDisabled = false }
+}
+
+@Composable
+actual fun rememberScreenReader(): () -> Boolean = { UIAccessibilityIsVoiceOverRunning() }

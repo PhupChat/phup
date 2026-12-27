@@ -1,12 +1,14 @@
 package br.com.kobbo.phup.ui
 
 import android.app.Activity
+import android.view.accessibility.AccessibilityManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.LocalActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
 import java.util.WeakHashMap
@@ -47,4 +49,19 @@ actual fun LightStatusBarIcons() {
             if (left == 0) bars.isAppearanceLightStatusBars = !darkHeader
         }
     }
+}
+
+@Composable
+actual fun KeepScreenOn(on: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(view, on) {
+        view.keepScreenOn = on
+        onDispose { view.keepScreenOn = false }
+    }
+}
+
+@Composable
+actual fun rememberScreenReader(): () -> Boolean {
+    val context = LocalContext.current
+    return { context.getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled }
 }

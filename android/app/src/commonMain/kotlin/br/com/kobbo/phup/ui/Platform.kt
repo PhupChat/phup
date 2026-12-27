@@ -81,6 +81,14 @@ expect fun SystemBars(palette: Palette)
 @Composable
 expect fun LightStatusBarIcons()
 
+/** Não deixa a tela apagar enquanto [on]. */
+@Composable
+expect fun KeepScreenOn(on: Boolean)
+
+/** Diz, na hora da pergunta, se a pessoa usa o leitor de tela. */
+@Composable
+expect fun rememberScreenReader(): () -> Boolean
+
 /** Escolhe uma foto na galeria ou na câmera e a entrega já reduzida. */
 @Composable
 expect fun PhotoSourceSheet(

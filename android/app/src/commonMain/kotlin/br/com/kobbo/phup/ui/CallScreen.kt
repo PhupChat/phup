@@ -1,6 +1,5 @@
 package br.com.kobbo.phup.ui
 
-import android.view.accessibility.AccessibilityManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -31,7 +30,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -49,24 +47,23 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import br.com.kobbo.phup.call.CallActivity
 import br.com.kobbo.phup.call.CallCenter
+import br.com.kobbo.phup.call.CallPictures
 import br.com.kobbo.phup.call.CallState
-import br.com.kobbo.phup.call.Feed
 import br.com.kobbo.phup.call.Phase
-import br.com.kobbo.phup.call.RtcEngine
+import br.com.kobbo.phup.call.PictureFeed
 import br.com.kobbo.phup.call.status
 import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.Contact
+import br.com.kobbo.phup.data.nowMillis
 import kotlinx.coroutines.delay
 
 /** O que os botões da chamada fazem. */
@@ -78,10 +75,12 @@ class CallActions(
     val onAnswer: (Boolean) -> Unit = {},
     val onCamera: (Boolean) -> Unit = {},
     val onFlip: () -> Unit = {},
+    /** Volta às conversas sem desligar, onde não há um botão do sistema para isso. */
+    val onShrink: (() -> Unit)? = null,
 )
 
 @Composable
-fun CallScreen(center: CallCenter, rtc: RtcEngine, floating: Boolean, onAnswer: (Boolean) -> Unit, onCamera: (Boolean) -> Unit) {
+fun CallScreen(center: CallCenter, pictures: CallPictures, floating: Boolean, onAnswer: (Boolean) -> Unit, onCamera: (Boolean) -> Unit, onShrink: (() -> Unit)? = null) {
     val state by center.state.collectAsStateWithLifecycle()
     // Ao acabar, a última imagem fica até a tela fechar.
     var last by remember { mutableStateOf(state) }
@@ -93,35 +92,31 @@ fun CallScreen(center: CallCenter, rtc: RtcEngine, floating: Boolean, onAnswer: 
     }
     val seconds by produceState(0L, call.activeSince) {
         while (true) {
-            value = call.activeSince?.let { (System.currentTimeMillis() - it) / 1_000 } ?: 0
+            value = call.activeSince?.let { (nowMillis() - it) / 1_000 } ?: 0
             delay(500)
         }
     }
     val status = if (call.phase == Phase.Active) clock(seconds) else call.status()
-    val actions = remember(center, onAnswer, onCamera) {
-        CallActions(center::mute, center::speaker, { center.hangUp() }, onAnswer, onCamera, { center.flipCamera() })
+    val actions = remember(center, onAnswer, onCamera, onShrink) {
+        CallActions(center::mute, center::speaker, { center.hangUp() }, onAnswer, onCamera, { center.flipCamera() }, onShrink)
     }
-    val view = LocalView.current
-    DisposableEffect(call.hasPicture) {
-        view.keepScreenOn = call.hasPicture
-        onDispose { view.keepScreenOn = false }
-    }
+    KeepScreenOn(call.hasPicture)
     // Enquanto ninguém atende, quem liga se vê na tela inteira.
     val speaking = call.people.firstOrNull { it.camera }?.id
-    val guest = remember(call.id, speaking) { speaking?.let(rtc::feedOf) }
+    val guest = remember(call.id, speaking) { speaking?.let(pictures::feedOf) }
     val big = when {
         call.group && call.theirCamera -> guest
-        call.theirCamera -> rtc.theirs
-        call.camera && call.activeSince == null -> rtc.mine
+        call.theirCamera -> pictures.theirs
+        call.camera && call.activeSince == null -> pictures.mine
         else -> null
     }
     when {
-        call.group && !floating && call.people.isNotEmpty() -> GroupCallView(call, status, rtc, actions)
-        floating -> FloatingCall(call, big, rtc)
-        big != null -> VideoCall(call, status, big, rtc, actions)
+        call.group && !floating && call.people.isNotEmpty() -> GroupCallView(call, status, pictures, actions)
+        floating -> FloatingCall(call, big, pictures)
+        big != null -> VideoCall(call, status, big, pictures, actions)
         else -> Box {
             CallView(call, status, state?.live != true, actions)
-            if (call.camera) OwnPicture(call, rtc)
+            if (call.camera) OwnPicture(call, pictures)
         }
     }
 }
@@ -130,53 +125,51 @@ private val CallState.hasPicture get() = camera || theirCamera
 
 /** A própria imagem aparece como em um espelho, só para a pessoa. */
 @Composable
-private fun CallPicture(call: CallState, feed: Feed, rtc: RtcEngine, modifier: Modifier) =
-    key(feed) { VideoPicture(rtc.egl, feed, mirror = feed === rtc.mine && call.front, modifier) }
+private fun CallPicture(call: CallState, feed: PictureFeed, pictures: CallPictures, modifier: Modifier, corner: Dp = 0.dp) =
+    key(feed) { feed.Show(mirror = feed === pictures.mine && call.front, corner, modifier.clip(RoundedCornerShape(corner))) }
 
 @Composable
-private fun BoxScope.OwnPicture(call: CallState, rtc: RtcEngine) = CallPicture(
-    call, rtc.mine, rtc,
+private fun BoxScope.OwnPicture(call: CallState, pictures: CallPictures) = CallPicture(
+    call, pictures.mine, pictures,
     Modifier
         .align(Alignment.TopEnd)
         .statusBarsPadding()
         .padding(12.dp)
         .size(96.dp, 136.dp)
-        .clip(RoundedCornerShape(18.dp))
-        .background(Color.Black)
         .semantics { contentDescription = "Sua câmera" },
+    corner = 18.dp,
 )
 
 /** A janelinha por cima dos outros apps não tem botões. */
 @Composable
-private fun FloatingCall(call: CallState, big: Feed?, rtc: RtcEngine) {
+private fun FloatingCall(call: CallState, big: PictureFeed?, pictures: CallPictures) {
     Box(Modifier.fillMaxSize().background(if (big != null) Color.Black else PhupColors.Header), contentAlignment = Alignment.Center) {
-        if (big != null) CallPicture(call, big, rtc, Modifier.fillMaxSize()) else Avatar(call.contact, 64.dp)
+        if (big != null) CallPicture(call, big, pictures, Modifier.fillMaxSize()) else Avatar(call.contact, 64.dp)
     }
 }
 
 @Composable
-private fun VideoCall(call: CallState, status: String, big: Feed, rtc: RtcEngine, actions: CallActions) {
+private fun VideoCall(call: CallState, status: String, big: PictureFeed, pictures: CallPictures, actions: CallActions) {
     LightStatusBarIcons()
-    val context = LocalContext.current
+    val reader = rememberScreenReader()
     var controls by remember { mutableStateOf(true) }
     // Durante a conversa, os botões saem da frente. Com o leitor de tela, ficam.
     val calm = call.phase == Phase.Active && call.theirCamera
     LaunchedEffect(calm, controls, call.camera, call.muted, call.speaker) {
         if (!calm) controls = true
-        val reader = context.getSystemService(AccessibilityManager::class.java).isTouchExplorationEnabled
-        if (calm && controls && !reader) {
+        if (calm && controls && !reader()) {
             delay(5_000)
             controls = false
         }
     }
     Box(Modifier.fillMaxSize().background(Color.Black)) {
         CallPicture(
-            call, big, rtc,
+            call, big, pictures,
             Modifier.fillMaxSize().clickable(
                 interactionSource = null, indication = null, enabled = calm,
                 onClickLabel = if (controls) "Esconder os botões" else "Mostrar os botões",
             ) { controls = !controls }.semantics {
-                contentDescription = if (big === rtc.mine) "Sua câmera" else "Vídeo de ${call.contact.name}"
+                contentDescription = if (big === pictures.mine) "Sua câmera" else "Vídeo de ${call.contact.name}"
             },
         )
         // Mantém a hora e a bateria legíveis sobre um vídeo claro.
@@ -194,7 +187,7 @@ private fun VideoCall(call: CallState, status: String, big: Feed, rtc: RtcEngine
                 Text(status, style = MaterialTheme.typography.titleMedium, color = Color.White)
             }
         }
-        if (call.camera && big !== rtc.mine) OwnPicture(call, rtc)
+        if (call.camera && big !== pictures.mine) OwnPicture(call, pictures)
         AnimatedVisibility(controls, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
             Column(
                 verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -214,7 +207,7 @@ private fun VideoCall(call: CallState, status: String, big: Feed, rtc: RtcEngine
 
 /** Um quadro para cada pessoa, com a própria no fim. */
 @Composable
-private fun GroupCallView(call: CallState, status: String, rtc: RtcEngine, actions: CallActions) {
+private fun GroupCallView(call: CallState, status: String, pictures: CallPictures, actions: CallActions) {
     LightStatusBarIcons()
     val tiles = call.people.map { it.id } + ME
     val columns = if (tiles.size <= 3) 1 else 2
@@ -231,10 +224,10 @@ private fun GroupCallView(call: CallState, status: String, rtc: RtcEngine, actio
                             val tile = Modifier.weight(1f).fillMaxHeight()
                             val person = call.people.find { it.id == id }
                             if (person == null) {
-                                Tile("Você", photo = null, rtc.mine.takeIf { call.camera }, call, rtc, tile, note = if (call.muted) "sem som" else null)
+                                Tile("Você", photo = null, pictures.mine.takeIf { call.camera }, call, pictures, tile, note = if (call.muted) "sem som" else null)
                             } else {
-                                val feed = remember(call.id, id) { rtc.feedOf(id) }
-                                Tile(person.name, person.photo, feed.takeIf { person.camera }, call, rtc, tile, note = if (person.connected) null else "conectando…")
+                                val feed = remember(call.id, id) { pictures.feedOf(id) }
+                                Tile(person.name, person.photo, feed.takeIf { person.camera }, call, pictures, tile, note = if (person.connected) null else "conectando…")
                             }
                         }
                     }
@@ -250,11 +243,11 @@ private fun GroupCallView(call: CallState, status: String, rtc: RtcEngine, actio
 private const val ME = "eu"
 
 @Composable
-private fun Tile(name: String, photo: String?, feed: Feed?, call: CallState, rtc: RtcEngine, modifier: Modifier, note: String?) {
+private fun Tile(name: String, photo: String?, feed: PictureFeed?, call: CallState, pictures: CallPictures, modifier: Modifier, note: String?) {
     val label = if (note == null) name else "$name, $note"
     Box(modifier.clip(RoundedCornerShape(20.dp)).background(Color.White.copy(alpha = 0.12f)), contentAlignment = Alignment.Center) {
         if (feed != null) {
-            CallPicture(call, feed, rtc, Modifier.fillMaxSize())
+            CallPicture(call, feed, pictures, Modifier.fillMaxSize(), corner = 20.dp)
         } else {
             Avatar(Contact(name, name, avatar = null, photo = photo), 72.dp)
         }
@@ -291,7 +284,7 @@ fun DemoCallScreen(repository: ChatRepository, chatId: String, onEnd: () -> Unit
     CallView(call, clock(seconds), ended = false, CallActions({ muted = it }, { speaker = it }, onEnd))
 }
 
-private fun clock(seconds: Long) = "%02d:%02d".format(seconds / 60, seconds % 60)
+private fun clock(seconds: Long) = "${(seconds / 60).toString().padStart(2, '0')}:${(seconds % 60).toString().padStart(2, '0')}"
 
 @Composable
 private fun CallView(call: CallState, status: String, ended: Boolean, actions: CallActions) {
@@ -357,6 +350,9 @@ private fun CallControls(call: CallState, ended: Boolean, actions: CallActions, 
         return
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
+        actions.onShrink?.let {
+            CallTool(PhupIcons.Chat, "Conversas", on = false, overVideo, Modifier.clickable(role = Role.Button, onClickLabel = "Voltar às conversas", onClick = it))
+        }
         CallToggle(if (call.camera) PhupIcons.Video else PhupIcons.VideoOff, "Câmera", call.camera, overVideo, actions.onCamera)
         if (call.camera) {
             CallTool(PhupIcons.Flip, "Virar", on = false, overVideo, Modifier.clickable(role = Role.Button, onClickLabel = "Trocar de câmera", onClick = actions.onFlip))
@@ -411,10 +407,15 @@ private fun CallTool(icon: ImageVector, label: String, on: Boolean, overVideo: B
 
 /** Com uma chamada em andamento, uma faixa no topo leva de volta a ela. */
 @Composable
-fun WithCallBar(center: CallCenter, content: @Composable () -> Unit) {
+fun WithCallBar(
+    center: CallCenter,
+    onOpen: () -> Unit,
+    /** Falso onde é o próprio sistema que mostra quem está ligando. */
+    incoming: Boolean = true,
+    content: @Composable () -> Unit,
+) {
     val call by center.state.collectAsStateWithLifecycle()
-    val current = call?.takeIf { it.live }
-    val context = LocalContext.current
+    val current = call?.takeIf { it.live && (incoming || it.phase != Phase.Incoming) }
     Column(Modifier.fillMaxSize()) {
         if (current != null) {
             Text(
@@ -427,7 +428,7 @@ fun WithCallBar(center: CallCenter, content: @Composable () -> Unit) {
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(PhupColors.Answer)
-                    .clickable(role = Role.Button) { context.startActivity(CallActivity.show(context)) }
+                    .clickable(role = Role.Button) { onOpen() }
                     .statusBarsPadding()
                     .padding(horizontal = 16.dp, vertical = 10.dp),
             )

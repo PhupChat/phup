@@ -2,19 +2,17 @@ package br.com.kobbo.phup.call
 
 import android.content.Context
 import android.media.AudioAttributes
-import br.com.kobbo.phup.data.ApiJson
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import br.com.kobbo.phup.data.RelayDto
+import br.com.kobbo.phup.ui.VideoPicture
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArraySet
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
 import org.webrtc.AudioTrack
 import org.webrtc.Camera1Enumerator
 import org.webrtc.Camera2Enumerator
@@ -41,25 +39,24 @@ import org.webrtc.VideoTrack
 import org.webrtc.audio.JavaAudioDeviceModule
 
 /** Leva as imagens de uma câmera para quem estiver mostrando. */
-class Feed : VideoSink {
+class Feed(private val egl: () -> EglBase.Context) : VideoSink, PictureFeed {
     private val screens = CopyOnWriteArraySet<VideoSink>()
 
     fun add(screen: VideoSink) = screens.add(screen)
     fun remove(screen: VideoSink) = screens.remove(screen)
     override fun onFrame(frame: VideoFrame) = screens.forEach { it.onFrame(frame) }
+
+    @Composable
+    override fun Show(mirror: Boolean, corner: Dp, modifier: Modifier) = VideoPicture(egl(), this, mirror, modifier)
 }
 
-/** O que os aparelhos contam um ao outro pela própria conexão, já cifrada. */
-@Serializable
-private class PeerNote(val camera: Boolean = false)
-
 /** Monta as conexões de som e imagem. O motor é carregado só na primeira chamada. */
-class RtcEngine(private val context: Context) {
+class RtcEngine(private val context: Context) : CallPictures {
     /** Por onde a câmera, o vídeo e a tela trocam imagens sem copiar. */
     private val graphics by lazy { EglBase.create() }
     val egl: EglBase.Context get() = graphics.eglBaseContext
-    val mine = Feed()
-    val theirs = Feed()
+    override val mine = Feed(::egl)
+    override val theirs = Feed(::egl)
 
     private val factory by lazy {
         PeerConnectionFactory.initialize(PeerConnectionFactory.InitializationOptions.builder(context).createInitializationOptions())
@@ -76,7 +73,7 @@ class RtcEngine(private val context: Context) {
 
     /** O vídeo de cada pessoa de uma chamada em grupo. */
     private val guests = ConcurrentHashMap<String, Feed>()
-    fun feedOf(person: String) = guests.getOrPut(person) { Feed() }
+    override fun feedOf(person: String) = guests.getOrPut(person) { Feed(::egl) }
 
     fun open(relay: RelayDto, events: PeerEvents): CallPeer = RtcPeer(RtcMedia(context, this, factory, events), relay, events)
 
@@ -253,10 +250,7 @@ private class RtcLink(
     private val feed: Feed,
     private val events: LinkEvents,
 ) : CallLink {
-    /** Que caminhos até este aparelho já apareceram. O do nosso servidor costuma ser o último. */
-    private enum class Paths { None, Direct, Relay }
-
-    private val paths = MutableStateFlow(Paths.None)
+    private val paths = Paths()
     private val connection: PeerConnection
     private val notes: DataChannel?
     private var received: VideoTrack? = null
@@ -302,18 +296,16 @@ private class RtcLink(
     override suspend fun accept(answer: String) =
         applied { connection.setRemoteDescription(it, SessionDescription(SessionDescription.Type.ANSWER, answer)) }
 
-    /** Espera os caminhos até o aparelho e manda todos de uma vez, em uma mensagem só. */
     private suspend fun publish(description: SessionDescription): String {
-        paths.value = Paths.None
+        paths.restart()
         applied { connection.setLocalDescription(it, description) }
-        withTimeoutOrNull(GATHERING) { paths.first { it == Paths.Relay } }
-        withTimeoutOrNull(NETWORK) { paths.first { it != Paths.None } } ?: throw CallException("sem rede")
+        paths.gather()
         return connection.localDescription?.description ?: throw CallException("sem descrição da conexão")
     }
 
     override fun tellCamera() {
         if (closed || notes?.state() != DataChannel.State.OPEN) return
-        val note = ApiJson.encodeToString(PeerNote(media.filming)).toByteArray()
+        val note = cameraNote(media.filming).toByteArray()
         notes.send(DataChannel.Buffer(ByteBuffer.wrap(note), false))
     }
 
@@ -324,15 +316,13 @@ private class RtcLink(
         if (connected) limitVideo()
     }
 
-    /** Sem um teto, o vídeo gastaria toda a rede móvel e o nosso repasse. */
     private fun limitVideo() {
         if (closed) return
         val wanted = video.parameters ?: return
         wanted.degradationPreference = RtpParameters.DegradationPreference.BALANCED
         for (encoding in wanted.encodings) {
-            encoding.maxBitrateBps = MAX_BITS / people
-            // Cada pessoa recebe uma cópia comprimida à parte, e um quadro menor alivia o processador.
-            encoding.scaleResolutionDownBy = if (people == 1) 1.0 else if (people == 2) 1.5 else 2.0
+            encoding.maxBitrateBps = videoBits(people)
+            encoding.scaleResolutionDownBy = videoShrink(people)
         }
         video.parameters = wanted
     }
@@ -378,7 +368,7 @@ private class RtcLink(
         }
 
         override fun onIceCandidate(candidate: IceCandidate) {
-            if (" typ relay" in candidate.sdp) paths.value = Paths.Relay else paths.compareAndSet(Paths.None, Paths.Direct)
+            paths.found(candidate.sdp)
         }
 
         override fun onTrack(transceiver: RtpTransceiver) {
@@ -407,20 +397,9 @@ private class RtcLink(
         override fun onMessage(buffer: DataChannel.Buffer) {
             if (buffer.data.remaining() > MAX_NOTE) return
             val text = ByteArray(buffer.data.remaining()).also(buffer.data::get).decodeToString()
-            try {
-                events.theirCamera(ApiJson.decodeFromString<PeerNote>(text).camera)
-            } catch (_: SerializationException) {
-                // Algo de uma versão mais nova.
-            }
+            cameraIn(text)?.let(events::theirCamera)
         }
 
         override fun onBufferedAmountChange(previous: Long) = Unit
-    }
-
-    private companion object {
-        const val MAX_BITS = 1_200_000
-        const val MAX_NOTE = 1_024
-        const val GATHERING = 3_000L
-        const val NETWORK = 5_000L
     }
 }

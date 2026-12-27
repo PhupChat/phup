@@ -8,7 +8,10 @@ import androidx.compose.runtime.key
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.window.ComposeUIViewController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import br.com.kobbo.phup.call.OngoingCall
+import br.com.kobbo.phup.call.CallCenter
+import br.com.kobbo.phup.call.CallHost
+import br.com.kobbo.phup.call.IosEngine
+import br.com.kobbo.phup.call.hasHeadset
 import br.com.kobbo.phup.data.AccountState
 import br.com.kobbo.phup.data.Accounts
 import br.com.kobbo.phup.data.ChatRepository
@@ -22,6 +25,8 @@ import br.com.kobbo.phup.data.UrlSessionTransport
 import br.com.kobbo.phup.data.watchNetwork
 import br.com.kobbo.phup.media.linkPicture
 import br.com.kobbo.phup.media.temporaryPlace
+import br.com.kobbo.phup.ui.CallStage
+import br.com.kobbo.phup.ui.DemoCallScreen
 import br.com.kobbo.phup.ui.LoginScreen
 import br.com.kobbo.phup.ui.Notices
 import br.com.kobbo.phup.ui.PhupNavigation
@@ -29,13 +34,15 @@ import br.com.kobbo.phup.ui.PhupTheme
 import br.com.kobbo.phup.ui.Preferences
 import br.com.kobbo.phup.ui.SignUpScreen
 import br.com.kobbo.phup.ui.ThemeSettings
-import br.com.kobbo.phup.ui.notReady
 import br.com.kobbo.phup.ui.personIn
-import br.com.kobbo.phup.ui.rememberPlatform
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.UIKit.UIApplicationDidEnterBackgroundNotification
@@ -49,18 +56,33 @@ import platform.UIKit.UIViewController
 class PhupPhone(server: String?, folder: String? = null) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val visible = MutableStateFlow(true)
+
+    /** Durante uma chamada o app segue conectado, mesmo fora da tela. */
+    private val connected = MutableStateFlow(true)
     internal val theme = ThemeSettings(Preferences("aparencia"))
     internal val demo by lazy { FakeChatRepository(scope) }
     val accounts: Accounts? = server?.takeIf { it.isNotEmpty() }?.let {
         Accounts(
             if (folder == null) IosAccountStorage() else IosAccountStorage(LocalFile(folder)),
-            HttpApi(it.trimEnd('/'), UrlSessionTransport()), visible,
+            HttpApi(it.trimEnd('/'), UrlSessionTransport()), connected,
             pushToken = MutableStateFlow(null), network = watchNetwork(), scope = scope,
             linkPreviews = LinkPreviews(IosLinkReader(temporaryPlace("links"), ::linkPicture), Preferences("links"), scope),
         )
     }
 
+    private val repository = accounts?.state?.map { (it as? AccountState.Ready)?.repository } ?: flowOf(null)
+    private val pictures = IosEngine()
+    val calls = CallCenter(
+        CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1)), repository,
+        pictures::open, pictures::openRoom, headset = ::hasHeadset,
+    )
+
+    /** O iPhone só conhece as chamadas da conta do app. */
+    private val host = CallHost(calls, repository).also { if (folder == null && accounts != null) it.start(scope) }
+    internal val stage by lazy { CallStage(calls, pictures, host, visible) }
+
     init {
+        scope.launch { combine(visible, calls.state) { shown, call -> shown || call != null }.collect { connected.value = it } }
         val center = NSNotificationCenter.defaultCenter
         center.addObserverForName(UIApplicationWillEnterForegroundNotification, null, NSOperationQueue.mainQueue) { visible.value = true }
         center.addObserverForName(UIApplicationDidEnterBackgroundNotification, null, NSOperationQueue.mainQueue) { visible.value = false }
@@ -94,18 +116,17 @@ private fun Root(phone: PhupPhone) {
     }
 }
 
-/** As chamadas do iPhone chegam em outra etapa. */
-private val noCalls = MutableStateFlow(emptyMap<String, OngoingCall>())
 private val requestedChat = MutableStateFlow<String?>(null)
 private val requestedPerson = MutableStateFlow<String?>(null)
 
 @Composable
 private fun Screens(phone: PhupPhone, repository: ChatRepository, onLogout: (() -> Unit)?, onDeleteAccount: (suspend () -> Unit)?) {
-    val platform = rememberPlatform()
-    PhupNavigation(
-        repository, phone.theme, requestedChat, requestedPerson, noCalls,
-        onCall = { _, _ -> platform.notReady() },
-        demoCall = { _, onEnd -> onEnd() },
-        onLogout = onLogout, onDeleteAccount = onDeleteAccount,
-    )
+    phone.stage.Over {
+        PhupNavigation(
+            repository, phone.theme, requestedChat, requestedPerson, phone.calls.ongoing,
+            onCall = phone.stage::call,
+            demoCall = { id, onEnd -> DemoCallScreen(phone.demo, id, onEnd) },
+            onLogout = onLogout, onDeleteAccount = onDeleteAccount,
+        )
+    }
 }

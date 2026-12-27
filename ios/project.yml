@@ -13,6 +13,11 @@ settings:
     TARGETED_DEVICE_FAMILY: "1"
     EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
     ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+packages:
+  # O mesmo motor de chamadas do Android, já compilado para o iPhone.
+  WebRTC:
+    url: https://github.com/stasel/WebRTC.git
+    exactVersion: 159.0.0
 targets:
   Phup:
     type: application
@@ -24,6 +29,8 @@ targets:
         type: folder
       - path: ../crypto/target/swift/phup_crypto.swift
         optional: true
+    dependencies:
+      - package: WebRTC
     info:
       path: Phup/Info.plist
       properties:
@@ -34,14 +41,16 @@ targets:
         UILaunchScreen:
           UIColorName: ""
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # Sem isto, a conversa pararia ao sair do app.
+        UIBackgroundModes: [audio, voip]
         # O botão da página phup.com.br/u/usuario.
         CFBundleURLTypes:
           - CFBundleURLName: br.com.kobbo.phup
             CFBundleURLSchemes: [phup]
         PhupServidor: https://phup.com.br
-        NSCameraUsageDescription: O Phup usa a câmera para as fotos e os vídeos que você mandar e para ler QR codes.
+        NSCameraUsageDescription: O Phup usa a câmera para as chamadas de vídeo, para as fotos e os vídeos que você mandar e para ler QR codes.
         NSContactsUsageDescription: O Phup usa os contatos para abrir ou guardar os que você pedir. A sua agenda não sai do iPhone.
-        NSMicrophoneUsageDescription: O Phup usa o microfone para gravar as suas mensagens de voz.
+        NSMicrophoneUsageDescription: O Phup usa o microfone nas chamadas e para gravar as suas mensagens de voz.
         NSPhotoLibraryAddUsageDescription: O Phup guarda na galeria as fotos que você pedir para salvar.
         # Só para falar com um servidor de teste neste computador.
         NSAppTransportSecurity:
