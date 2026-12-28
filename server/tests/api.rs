@@ -58,6 +58,7 @@ impl Server {
             }),
             review: Some(("revisor@exemplo.com".into(), "246810".into())),
             documents: Some(didit::Reader::new(fake_didit().await, "chave-didit".into()).unwrap()),
+            agents: Default::default(),
             trust_proxy: false,
             admins: ["chefe@exemplo.com".to_owned()].into(),
             panel: Arc::default(),

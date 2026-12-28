@@ -57,6 +57,25 @@ pub async fn check_ready(db: &mut PgConnection, user: Uuid) -> Result<()> {
     }
 }
 
+/// Se a conta de alguém depende de aprovação.
+pub async fn is_protected(db: &mut PgConnection, user: Uuid) -> Result<bool> {
+    let query = format!("SELECT EXISTS (SELECT 1 FROM users u WHERE u.id = $1 AND {PROTECTED})");
+    Ok(sqlx::query_scalar(&query).bind(user).fetch_one(db).await?)
+}
+
+/// Se há no grupo um adolescente protegido que não está sob a guarda de `me`.
+pub async fn others_protect(db: &mut PgConnection, chat: Uuid, me: Uuid) -> Result<bool> {
+    let query = format!(
+        "SELECT EXISTS (SELECT 1 FROM chat_members m JOIN users u ON u.id = m.user_id
+         WHERE m.chat_id = $1 AND u.guardian_id IS DISTINCT FROM $2 AND {PROTECTED})"
+    );
+    Ok(sqlx::query_scalar(&query)
+        .bind(chat)
+        .bind(me)
+        .fetch_one(db)
+        .await?)
+}
+
 /// Um lado da conversa a dois que ainda não pode falar com o outro.
 #[derive(sqlx::FromRow)]
 struct Barrier {

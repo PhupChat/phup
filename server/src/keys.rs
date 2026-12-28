@@ -1,6 +1,8 @@
 use axum::{Json, extract::State, http::StatusCode};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _};
+use sqlx::PgConnection;
+use uuid::Uuid;
 
 use crate::{
     App,
@@ -47,28 +49,34 @@ pub async fn replace(
     {
         return Err(Error::invalid("keys_invalid", "Chaves inválidas."));
     }
+    let packages = body.key_packages.into_iter().map(|b| b.0).collect();
     let mut tx = app.db.begin().await?;
+    store(&mut tx, session.id, packages, body.last_resort.0).await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn store(
+    db: &mut PgConnection,
+    session: Uuid,
+    packages: Vec<Vec<u8>>,
+    last_resort: Vec<u8>,
+) -> Result<()> {
     sqlx::query("DELETE FROM key_packages WHERE session_id = $1")
-        .bind(session.id)
-        .execute(&mut *tx)
+        .bind(session)
+        .execute(&mut *db)
         .await?;
     sqlx::query(
         "INSERT INTO key_packages (session_id, last_resort, data)
          SELECT $1, false, data FROM unnest($2::bytea[]) AS t(data)
          UNION ALL SELECT $1, true, $3",
     )
-    .bind(session.id)
-    .bind(
-        body.key_packages
-            .into_iter()
-            .map(|b| b.0)
-            .collect::<Vec<_>>(),
-    )
-    .bind(body.last_resort)
-    .execute(&mut *tx)
+    .bind(session)
+    .bind(packages)
+    .bind(last_resort)
+    .execute(db)
     .await?;
-    tx.commit().await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(())
 }
 
 #[derive(Serialize)]

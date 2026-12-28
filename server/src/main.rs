@@ -5,8 +5,8 @@ use std::{
 
 use anyhow::Context;
 use phup_server::{
-    App, accounts, admin, age, config::Config, didit, files, hub::Hub, mail::Mailer, moments,
-    panel::Panel, positions, push, router, safety,
+    App, accounts, admin, age, agents, config::Config, didit, files, hub::Hub, mail::Mailer,
+    moments, panel::Panel, positions, push, router, safety,
 };
 use sqlx::postgres::PgPoolOptions;
 use tokio::{net::TcpListener, signal::unix};
@@ -43,6 +43,9 @@ async fn main() -> anyhow::Result<()> {
             .transpose()?,
         config.apns.map(push::Apns::new).transpose()?,
     );
+    if config.agents.mind.is_none() {
+        tracing::info!("sem VULTR_INFERENCE_KEY e AGENT_MODEL: os agentes de IA estão desligados");
+    }
     if config.turn.is_none() {
         tracing::warn!("sem TURN_SECRET e TURN_HOST: as chamadas estão desligadas");
     }
@@ -68,6 +71,9 @@ async fn main() -> anyhow::Result<()> {
             }
             if let Err(error) = moments::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar momentos vencidos: {error:?}");
+            }
+            if let Err(error) = agents::delete_expired(&cleaner).await {
+                tracing::warn!("falha ao apagar agentes que saíram: {error:?}");
             }
         }
     });
@@ -106,8 +112,11 @@ async fn main() -> anyhow::Result<()> {
             .documents
             .map(|(url, key)| didit::Reader::new(url, key))
             .transpose()?,
+        agents: config.agents,
         trust_proxy: config.trust_proxy,
     };
+    // Mesmo desligados, eles recebem as mensagens: sem isso, elas nunca sairiam da fila.
+    tokio::spawn(agents::worker::run(app.clone()));
     let listener = TcpListener::bind(("0.0.0.0", config.port)).await?;
     tracing::info!("Phup ouvindo na porta {}", config.port);
     let service = router(app).into_make_service_with_connect_info::<SocketAddr>();

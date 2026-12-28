@@ -22,6 +22,7 @@ const CODES_PER_EMAIL_HOUR: i64 = 5;
 const CODES_PER_IP_HOUR: i64 = 30;
 
 /// Quem fez o pedido, a partir do cabeçalho `Authorization: Bearer`.
+#[derive(Clone)]
 pub struct Session {
     pub id: Uuid,
     pub user_id: Uuid,

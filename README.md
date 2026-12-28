@@ -11,6 +11,7 @@ App de conversas da Kobbo.
 - Cada aparelho cria as próprias chaves, e as secretas nunca saem dele. O servidor guarda só as públicas.
 - Cada conversa usa um grupo MLS (RFC 9420) com um aparelho de cada pessoa. As chaves são trocadas a cada 7 dias ou 500 mensagens.
 - Esse grupo de chaves nunca muda por dentro. Quando alguém entra, sai ou troca de aparelho, o servidor aposenta o atual, e a próxima mensagem já sai em um novo. Quem entra não abre o que veio antes, e quem sai não abre o que vem depois.
+- Um grupo com um agente de IA é a exceção: as chaves do agente ficam no servidor, que lê o que é escrito ali. Veja [Agentes de IA](#agentes-de-ia).
 - O nome do grupo viaja dentro das mensagens cifradas. O servidor conhece só os participantes, no máximo 50.
 - O servidor é uma fila: guarda o envelope cifrado e o apaga quando ele chega. **O histórico existe só no aparelho**, em SQLite.
 - Fotos e áudios são cifrados no aparelho com uma chave própria (AES-256-GCM), que viaja dentro da mensagem. O servidor guarda os bytes cifrados até todas as pessoas da conversa baixarem, por no máximo 30 dias.
@@ -78,6 +79,31 @@ cd server
 DIDIT_API_KEY=... cargo run --example documento -- selfie.jpg frente.jpg verso.jpg
 ```
 
+## Agentes de IA
+
+Quem administra um grupo pode colocar nele um agente de IA, ao criar o grupo ou depois. Há cinco prontos: Família, Finanças, Viagens, Festas e encontros e Estudos. O texto de cada um está em `server/src/agents/kinds.rs`. Cada grupo tem no máximo um, para dois agentes não conversarem entre si.
+
+**A conversa de um grupo com agente não é só das pessoas dele.** O agente é um participante a mais, com chaves próprias, mas essas chaves ficam no servidor. Ele lê tudo o que é escrito depois que entra, e a parte recente da conversa vai para a Vultr, que roda o modelo. O app conta isso antes de colocar o agente, no aviso da conversa e nos dados do grupo, e o próprio agente se apresenta. Tirá-lo encerra a leitura. Os outros grupos e as conversas a dois não mudam em nada.
+
+- **Iniciativa.** Ele espera uma pausa na conversa e decide se tem algo útil a dizer; o normal é ficar em silêncio. Também olha o grupo às 8h, avisa de compromissos das agendas ligadas e manda os lembretes que marcou. Fora das 7h às 22h, não puxa assunto. As horas são de Brasília.
+- **Limites.** Fala no máximo 6 vezes por dia sem ser chamado e faz até `AGENT_DAILY_CALLS` pedidos ao modelo por dia em cada grupo (60 se vazio).
+- **Memória.** Até 80 mensagens dos últimos 7 dias, anotações e lembretes, cifrados no banco com uma chave tirada do `PHUP_SECRET`. Trocar o `PHUP_SECRET` faz os agentes pararem: remova-os e coloque de novo.
+- **O que ele não faz.** Não abre fotos, áudios nem arquivos, não vê a localização, não navega na internet, não ouve chamadas e não conversa a dois.
+- **Adolescentes.** Em um grupo com alguém sob guarda, só o guardião pode colocar o agente. Contas com guardião não ligam a agenda.
+
+Para ligar, crie a chave em Vultr > Serverless Inference e escolha um modelo que use ferramentas:
+
+```sh
+cd server
+export VULTR_INFERENCE_KEY=...
+cargo run --example agente              # lista os modelos
+cargo run --example agente -- <modelo>  # diz se ele serve
+```
+
+Depois, preencha `VULTR_INFERENCE_KEY` e `AGENT_MODEL`. Sem as duas, o app não mostra os agentes, e os que já existem ficam calados. Só `server/src/agents/mind.rs` conhece o serviço: qualquer um com a API no formato da OpenAI serve, com `AGENT_URL`.
+
+**Google Agenda.** No Google Cloud, ative a Google Calendar API, configure a tela de consentimento com o escopo `calendar.events.readonly` e crie um cliente OAuth do tipo "Aplicativo da Web", com o redirecionamento `https://phup.com.br/agenda`. Preencha `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`. Esse escopo é sensível: até o Google verificar o app, só contas de teste conseguem ligar a agenda. Cada pessoa liga a sua, só para leitura, e o que ela marcou como particular aparece como "ocupado".
+
 ## Servidor
 
 O login é por código de 6 números enviado por e-mail, sem senha. As mensagens entram por HTTP e saem por WebSocket.
@@ -95,7 +121,7 @@ cargo run
 
 `cargo test` usa o mesmo `DATABASE_URL` e cria um banco separado para cada teste.
 
-Para publicar, use `server/docker-compose.yml` com as variáveis de `server/.env.example`. O servidor roda em **uma réplica só**: os eventos em tempo real ficam na memória do processo.
+Para publicar, use `server/docker-compose.yml` com as variáveis de `server/.env.example`. A imagem é montada a partir da raiz do repositório, porque o servidor também usa a pasta `crypto/`. O servidor roda em **uma réplica só**: os eventos em tempo real ficam na memória do processo.
 
 ### Painel de administração
 

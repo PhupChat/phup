@@ -10,7 +10,7 @@ use sqlx::PgConnection;
 use uuid::Uuid;
 
 use crate::{
-    App, age,
+    App, age, agents,
     auth::Session,
     error::{Error, Result},
     files, guardian,
@@ -51,6 +51,9 @@ pub struct Member {
     #[serde(flatten)]
     #[sqlx(flatten)]
     user: User,
+    /// Qual agente de IA é, se não for uma pessoa.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    agent: Option<String>,
     admin: bool,
     delivered_id: i64,
     /// O aparelho atual não consegue abrir nada até aqui.
@@ -100,7 +103,7 @@ async fn load_chats(
     .fetch_all(&mut *db)
     .await?;
     let members: Vec<Member> = sqlx::query_as(
-        "SELECT m.chat_id, u.id, u.username, u.name,
+        "SELECT m.chat_id, u.id, u.username, u.name, u.agent,
                 m.admin, m.delivered_id, m.skipped_id, m.joined_id
          FROM chat_members m JOIN users u ON u.id = m.user_id
          WHERE m.chat_id = ANY($1) ORDER BY m.joined_at, u.name, u.id",
@@ -122,7 +125,7 @@ async fn load_chats(
     Ok(chats)
 }
 
-async fn load_chat(db: &mut PgConnection, user: Uuid, chat: Uuid) -> Result<Chat> {
+pub async fn load_chat(db: &mut PgConnection, user: Uuid, chat: Uuid) -> Result<Chat> {
     load_chats(db, user, Some(chat), true)
         .await?
         .pop()
@@ -259,7 +262,7 @@ async fn purge(db: &mut PgConnection, chats: &[Uuid]) -> Result<()> {
 
 /// Os grupos de criptografia abertos até aqui deixam de valer. A geração sempre avança,
 /// para recusar também um grupo que alguém já esteja montando com os aparelhos antigos.
-async fn expire_groups(db: &mut PgConnection, chats: &[Uuid]) -> Result<()> {
+pub async fn expire_groups(db: &mut PgConnection, chats: &[Uuid]) -> Result<()> {
     sqlx::query("UPDATE chats SET ready = false, generation = generation + 1 WHERE id = ANY($1)")
         .bind(chats)
         .execute(db)
@@ -292,14 +295,14 @@ pub async fn forget_device(db: &mut PgConnection, user: Uuid) -> Result<()> {
 
 #[derive(Serialize)]
 pub struct Package {
-    user_id: Uuid,
-    key_package: Blob,
+    pub user_id: Uuid,
+    pub key_package: Blob,
 }
 
 #[derive(Serialize)]
 pub struct Claimed {
-    generation: i32,
-    members: Vec<Package>,
+    pub generation: i32,
+    pub members: Vec<Package>,
     /// O mesmo de `members`, para as versões do app até a 0.7.
     key_package: Blob,
 }
@@ -442,9 +445,9 @@ fn check_size(payload: &Blob, max: usize) -> Result<()> {
 
 #[derive(Deserialize)]
 pub struct NewGroup {
-    client_id: Uuid,
-    generation: i32,
-    welcome: Blob,
+    pub client_id: Uuid,
+    pub generation: i32,
+    pub welcome: Blob,
 }
 
 /// Começa uma geração nova. Se várias pessoas tentarem juntas, só a primeira consegue.
@@ -494,15 +497,15 @@ pub async fn open_group(
 
 #[derive(Deserialize)]
 pub struct NewMessage {
-    client_id: Uuid,
-    generation: i32,
-    payload: Blob,
+    pub client_id: Uuid,
+    pub generation: i32,
+    pub payload: Blob,
     /// Não é algo que a pessoa precise ver logo: espera o app abrir, sem acordar o aparelho.
     #[serde(default)]
-    silent: bool,
+    pub silent: bool,
     /// Alguém está ligando. Sem saber disso, o servidor não conseguiria fazer um iPhone fechado tocar.
     #[serde(default)]
-    call: bool,
+    pub call: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -609,7 +612,7 @@ pub async fn post(app: &App, session: &Session, chat: Uuid, body: NewMessage) ->
 #[derive(Deserialize)]
 pub struct Range {
     #[serde(default)]
-    after: i64,
+    pub after: i64,
 }
 
 /// O que as outras pessoas mandaram e ainda não chegou aqui, em ordem, no máximo 50 por vez.
@@ -637,9 +640,9 @@ pub async fn envelopes(
 
 #[derive(Deserialize)]
 pub struct Receipt {
-    message_id: i64,
+    pub message_id: i64,
     /// `false`: já está guardada no aparelho. `true`: foi lida.
-    read: bool,
+    pub read: bool,
 }
 
 /// Marca a chegada e apaga da fila o que já chegou a todos.
@@ -731,7 +734,7 @@ async fn find_users(db: &mut PgConnection, usernames: &[String]) -> Result<Vec<U
 }
 
 /// Coloca pessoas no grupo a partir do ponto atual da fila. Devolve quantas são novas.
-async fn insert_members(db: &mut PgConnection, chat: Uuid, users: &[Uuid]) -> Result<u64> {
+pub async fn insert_members(db: &mut PgConnection, chat: Uuid, users: &[Uuid]) -> Result<u64> {
     let added = sqlx::query(
         "INSERT INTO chat_members
              (chat_id, user_id, joined_id, skipped_id, delivered_id, read_id)
@@ -824,7 +827,7 @@ pub async fn create_group(
 }
 
 /// Trava o grupo e confere se quem pede pode mexer nos participantes.
-async fn lock_group(
+pub async fn lock_group(
     db: &mut PgConnection,
     chat: Uuid,
     session: &Session,
@@ -883,12 +886,14 @@ fn member_not_found() -> Error {
     Error::not_found("member_not_found", "Essa pessoa não está no grupo.")
 }
 
-/// Depois que alguém sai: apaga o grupo vazio e devolve `false`; sem ninguém administrando,
-/// assume quem está há mais tempo.
+/// Depois que alguém sai: apaga o grupo sem pessoas e devolve `false`; sem ninguém administrando,
+/// assume quem está há mais tempo. Um agente de IA não mantém um grupo vivo nem o administra.
 pub async fn settle_group(db: &mut PgConnection, chat: Uuid) -> Result<bool> {
+    agents::forget_departed(&mut *db, chat).await?;
     let empty = sqlx::query(
-        "DELETE FROM chats WHERE id = $1
-         AND NOT EXISTS (SELECT 1 FROM chat_members WHERE chat_id = $1)",
+        "DELETE FROM chats WHERE id = $1 AND NOT EXISTS (
+             SELECT 1 FROM chat_members m JOIN users u ON u.id = m.user_id
+             WHERE m.chat_id = $1 AND u.agent IS NULL)",
     )
     .bind(chat)
     .execute(&mut *db)
@@ -899,7 +904,8 @@ pub async fn settle_group(db: &mut PgConnection, chat: Uuid) -> Result<bool> {
     }
     sqlx::query(
         "UPDATE chat_members SET admin = true WHERE chat_id = $1 AND user_id = (
-             SELECT user_id FROM chat_members WHERE chat_id = $1 ORDER BY joined_at, user_id LIMIT 1
+             SELECT m.user_id FROM chat_members m JOIN users u ON u.id = m.user_id
+             WHERE m.chat_id = $1 AND u.agent IS NULL ORDER BY m.joined_at, m.user_id LIMIT 1
          ) AND NOT EXISTS (SELECT 1 FROM chat_members WHERE chat_id = $1 AND admin)",
     )
     .bind(chat)
@@ -990,13 +996,15 @@ pub async fn make_admin(
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     let others = lock_group(&mut tx, chat, &session, true).await?;
-    let changed =
-        sqlx::query("UPDATE chat_members SET admin = true WHERE chat_id = $1 AND user_id = $2")
-            .bind(chat)
-            .bind(user)
-            .execute(&mut *tx)
-            .await?
-            .rows_affected();
+    let changed = sqlx::query(
+        "UPDATE chat_members SET admin = true WHERE chat_id = $1 AND user_id = $2
+         AND NOT EXISTS (SELECT 1 FROM agents WHERE user_id = $2)",
+    )
+    .bind(chat)
+    .bind(user)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected();
     if changed == 0 {
         return Err(member_not_found());
     }
