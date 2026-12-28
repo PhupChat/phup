@@ -71,6 +71,7 @@ import br.com.kobbo.phup.data.StoredChat
 import br.com.kobbo.phup.data.StoredMoments
 import br.com.kobbo.phup.data.StoredPhoto
 import br.com.kobbo.phup.data.StoredScheduled
+import br.com.kobbo.phup.data.StoredStyle
 import br.com.kobbo.phup.data.UserDto
 import br.com.kobbo.phup.data.backupPasswordProblem
 import br.com.kobbo.phup.data.formatSize
@@ -1069,6 +1070,67 @@ class RemoteChatRepositoryTest {
         ana.repository.removeMember(id, "agente")
         runCurrent()
         assertEquals(null, ana.chat(id).group!!.agent)
+    }
+
+    @Test
+    fun `agente manda listas, lugares e respostas prontas`() = runTest {
+        val ana = Phone(this, server, "ana", "a1")
+        val beto = Phone(this, server, "beto", "b1")
+        val agent = Phone(this, server, "agente", "g1")
+        runCurrent()
+        val id = ana.repository.createGroup("Praia", listOf("beto"), agent = "viagens")
+        runCurrent()
+        // Escreve como o servidor escreve, com o que só um agente manda.
+        suspend fun write(phone: Phone, key: String, fields: String) {
+            val saved = phone.store.load()
+            val chat = saved.chats.single { it.id == id }
+            val generation = chat.groups.keys.max()
+            val body = """{"id":"$key","sent_at":${1_000_000_000L + currentTime},$fields}"""
+            val sealed = Crypto.loadDevice(saved.crypto).encrypt(chat.groups.getValue(generation), body.encodeToByteArray())
+            phone.api.send(id, key, generation, sealed, silent = false, call = false)
+            runCurrent()
+        }
+        write(
+            agent, "pergunta",
+            """"text":"Levem:\n• Água","styles":[{"look":"item","start":7,"end":13},{"look":"novo","start":0,"end":99}],"suggestions":["Eu levo","Eu\nnão"]""",
+        )
+        val question = ana.chat(id).messages.last()
+        assertEquals(Content.Text("Levem:\n• Água", styles = listOf(StoredStyle(StoredStyle.ITEM, 7, 13))), question.content)
+        assertEquals(listOf("Eu levo", "Eu não"), question.suggestions)
+
+        // Cada um responde por si.
+        ana.repository.send(id, "Eu levo", replyTo = question.id)
+        runCurrent()
+        assertTrue(ana.chat(id).messages.all { it.suggestions.isEmpty() })
+        assertEquals(listOf("Eu levo", "Eu não"), beto.chat(id).messages.first { it.id == "pergunta" }.suggestions)
+        // E só de um agente: uma pessoa não põe palavras na boca de ninguém.
+        write(ana, "golpe", """"text":"Oi","suggestions":["Aceito"]""")
+        assertEquals(listOf("pergunta"), beto.chat(id).messages.filter { it.suggestions.isNotEmpty() }.map { it.id })
+        advanceTimeBy(25 * 60 * 60_000L)
+        beto.repository.markRead(id)
+        runCurrent()
+        assertTrue(beto.chat(id).messages.all { it.suggestions.isEmpty() })
+    }
+
+    @Test
+    fun `lugar com nome aparece com ele e pode ser encaminhado`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("oi")
+        runCurrent()
+        val saved = ana.store.load()
+        val chat = saved.chats.single { it.id == CHAT }
+        val generation = chat.groups.keys.max()
+        val body = """{"id":"mapa","text":"Mercado: https://www.openstreetmap.org/","sent_at":1,"location":{"place":{"latitude":-27.5,"longitude":-48.5,"at":1},"name":"Mercado\nPúblico","address":"Rua A, 60"}}"""
+        val sealed = Crypto.loadDevice(saved.crypto).encrypt(chat.groups.getValue(generation), body.encodeToByteArray())
+        ana.api.send(CHAT, "mapa", generation, sealed, silent = false, call = false)
+        runCurrent()
+        assertEquals("Localização: Mercado Público", beto.texts.last())
+        val notes = beto.repository.openSelfChat()
+        beto.repository.forward(CHAT, "mapa", listOf(notes))
+        runCurrent()
+        val copy = beto.chat(notes).messages.single().content as Content.Location
+        assertEquals("Mercado Público" to "Rua A, 60", copy.name to copy.address)
+        assertEquals(-27.5, copy.place.latitude, 0.0)
     }
 
     @Test

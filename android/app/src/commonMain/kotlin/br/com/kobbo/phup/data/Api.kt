@@ -114,7 +114,12 @@ data class AgentStatusDto(
     val calendar: Boolean,
     /** De quem são as agendas já ligadas. */
     val calendars: List<CalendarOwnerDto> = emptyList(),
+    /** O que ele vai lembrar ao grupo, do mais próximo ao mais distante. */
+    val reminders: List<ReminderDto> = emptyList(),
 )
+
+@Serializable
+data class ReminderDto(val id: Long, val at: Long, val text: String)
 
 @Serializable
 data class CalendarOwnerDto(val id: String, val name: String? = null)

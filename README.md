@@ -113,6 +113,9 @@ Quem administra um grupo pode colocar nele um agente de IA, ao criar o grupo ou 
 
 - **Iniciativa.** Ele espera uma pausa na conversa e decide se tem algo útil a dizer; o normal é ficar em silêncio. Também olha o grupo às 8h, avisa de compromissos das agendas ligadas e manda os lembretes que marcou. Fora das 7h às 22h, não puxa assunto. As horas são de Brasília.
 - **Limites.** Fala no máximo 6 vezes por dia sem ser chamado e faz até `AGENT_DAILY_CALLS` pedidos ao modelo por dia em cada grupo (60 se vazio).
+- **Lembretes.** Quem está no grupo vê em Dados do grupo o que ele marcou para lembrar. Para mudar, é só pedir a ele.
+- **Formatação.** O modelo escreve em Markdown simples, e o servidor o separa em texto limpo e destaques (`server/src/agents/style.rs`). Assim as versões antigas, os avisos e a busca mostram o texto sem marcas, e o app desenha as listas e o negrito.
+- **Respostas prontas.** Uma pergunta dele pode vir com até 3 botões. Um toque manda aquele texto como resposta da pessoa. Eles somem para quem já escreveu algo depois, ou em um dia. As versões antigas mostram só a pergunta.
 - **Memória.** Até 80 mensagens dos últimos 7 dias, anotações e lembretes, cifrados no banco com uma chave tirada do `PHUP_SECRET`. Trocar o `PHUP_SECRET` faz os agentes pararem: remova-os e coloque de novo.
 - **Fotos.** As novas vão com a conversa para o modelo, até 3 por pedido. Quando alguém fala com ele, vão também as dos últimos 2 dias e aquelas a que a pessoa respondeu. O servidor guarda a foto cifrada enquanto a mensagem estiver na memória dele. Um agente que entrou quando ainda não via fotos avisa o grupo antes de abrir a primeira. Se o modelo recusar as fotos, ele responde sem elas e diz que não abriram.
 - **O que ele não faz.** Não abre vídeos, áudios nem arquivos, não vê a localização, não abre os links mandados no grupo, não ouve chamadas e não conversa a dois.
@@ -130,6 +133,8 @@ cargo run --example agente -- <modelo>  # diz se ele serve e se vê fotos
 Depois, preencha `VULTR_INFERENCE_KEY` e `AGENT_MODEL`. Sem as duas, o app não mostra os agentes, e os que já existem ficam calados. Só `server/src/agents/mind.rs` conhece o serviço: qualquer um com a API no formato da OpenAI serve, com `AGENT_URL`.
 
 **Pesquisa na internet.** Crie uma chave em [brave.com/search/api](https://brave.com/search/api/), no plano Search, e preencha `BRAVE_SEARCH_KEY`. Cada mil pesquisas custam US$ 5, e há US$ 5 de crédito grátis por mês (valores de dezembro de 2026). Cada grupo pode fazer `AGENT_DAILY_SEARCHES` por dia (10 se vazio). Só o texto da busca sai daqui, sem o grupo nem quem perguntou, e o modelo é instruído a não pôr nele dados pessoais. A Brave o guarda por até 90 dias. Os agentes que já estão em grupos avisam antes de começar a pesquisar. Só `server/src/agents/web.rs` conhece o serviço.
+
+**Lugares no mapa.** Com a mesma chave, o agente procura um lugar pelo nome ou pelo endereço e o manda ao grupo como uma localização, que o app mostra em um mapa com o caminho. O ponto vem sempre da busca, nunca do modelo. São até 3 lugares por fala, e o limite por dia é o mesmo `AGENT_DAILY_SEARCHES`, contado à parte das pesquisas.
 
 **Google Agenda.** No Google Cloud, ative a Google Calendar API, configure a tela de consentimento com o escopo `calendar.events.readonly` e crie um cliente OAuth do tipo "Aplicativo da Web", com o redirecionamento `https://phup.com.br/agenda`. Preencha `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`. Esse escopo é sensível: até o Google verificar o app, só contas de teste conseguem ligar a agenda. Cada pessoa liga a sua, só para leitura, e o que ela marcou como particular aparece como "ocupado".
 

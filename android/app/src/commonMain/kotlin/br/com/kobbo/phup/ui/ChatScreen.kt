@@ -397,6 +397,9 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                                 ) { path, caption ->
                                     viewing = path to caption
                                 }
+                                if (message.suggestions.isNotEmpty() && canWrite && !repository.demo) {
+                                    SuggestionButtons(message.suggestions) { repository.send(chatId, it, message.id) }
+                                }
                             }
                         }
                     }
@@ -959,7 +962,7 @@ private fun Bubble(
                     Text(content.text, style = MaterialTheme.typography.bodyLarge.copy(fontSize = 40.sp, lineHeight = 50.sp))
                 } else {
                     content.link?.let { LinkCard(it, mine, onOptions) }
-                    MessageText(content.text, mine, onOptions, query = query)
+                    StyledText(content, mine, onOptions, query)
                 }
                 is Content.Person -> ContactContent(content.contact, mine, onOptions)
                 is Content.Unreadable, is Content.Erased -> Text(

@@ -65,7 +65,13 @@ export type Kind =
   | "text" | "notice" | "unreadable" | "erased" | "audio" | "photo" | "video"
   | "call" | "file" | "sticker" | "gif" | "person" | "location"
 
+/** Um trecho com destaque. Um `look` desconhecido, de uma versão mais nova, é ignorado. */
+export type Style = { look: string; start: number; end: number }
+
 export type Message = {
+  styles?: Style[]
+  /** Respostas prontas à pergunta de um agente de IA. */
+  suggestions?: string[]
   kind: Kind
   mine: boolean
   /** O que está escrito ou, no que não é texto, um resumo. */
@@ -81,7 +87,7 @@ export type Message = {
   forwardable?: boolean
   file?: FileInfo | null
   link?: { url: string; title: string; description: string; picture: boolean; aspect: number } | null
-  place?: { latitude: number; longitude: number; until: number; ended: boolean } | null
+  place?: { latitude: number; longitude: number; until: number; ended: boolean; name?: string; address?: string } | null
   phones?: string[]
 }
 

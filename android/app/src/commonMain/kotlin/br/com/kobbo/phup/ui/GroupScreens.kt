@@ -232,7 +232,7 @@ fun GroupInfoScreen(
                 }
             }
             group.agent?.takeIf { !group.left }?.let { agent ->
-                AgentCalendar(repository, chatId, agent, myId = group.members.find { it.isMe }?.id)
+                AgentDetails(repository, chatId, agent, myId = group.members.find { it.isMe }?.id)
             }
             Column {
                 SectionTitle("Pessoas")

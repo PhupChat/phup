@@ -61,6 +61,9 @@ private class Body(
     val forwarded: Boolean = false,
     /** Id da mensagem que este texto corrige. As versões até a 1.4 o mostram como uma resposta a ela. */
     val edits: String? = null,
+    // As versões até a 1.4 ignoram os destaques do texto e as respostas prontas.
+    val styles: List<StoredStyle> = emptyList(),
+    val suggestions: List<String> = emptyList(),
 )
 
 @Serializable
@@ -358,8 +361,9 @@ class RemoteChatRepository(
         if (!message.isPlain || (place != null && place.until > 0) || (file != null && !file.ready)) return null
         val copy = StoredMessage(
             newId(), message.kind, mine = true,
-            text = if (place != null) ApiJson.encodeToString(StoredPlace(place.place)) else message.text,
+            text = if (place != null) ApiJson.encodeToString(StoredPlace(place.place, name = place.name, address = place.address)) else message.text,
             sentAt = clock(),
+            styles = message.styles,
             file = file?.copy(
                 id = newId(), key = Base64.encode(FileCipher.newKey()),
                 uploaded = false, done = 0, received = 0, wanted = true,
@@ -1150,6 +1154,7 @@ class RemoteChatRepository(
         val location = body?.location?.takeIf { body.event == null && edits == null && file == null && it.isValid(envelope.sentAt) }
         val gif = body?.gif?.takeIf { body.event == null && edits == null && file == null && location == null && it.isValid }
         val contact = body?.contact?.takeIf { body.event == null && edits == null && file == null && location == null && gif == null }?.cleaned()
+        val plainText = body != null && body.event == null && edits == null && file == null && location == null && gif == null && contact == null
         if (file != null) downloads.trySend(Unit)
         val opened = StoredMessage(
             key = envelope.clientId,
@@ -1171,12 +1176,14 @@ class RemoteChatRepository(
                 else -> Kind.Audio
             },
             mine = false,
-            text = if (location != null) ApiJson.encodeToString(location.copy(untold = false)) else if (gif != null) ApiJson.encodeToString(gif) else if (contact != null) ApiJson.encodeToString(contact) else if (attachment != null) video?.caption.orEmpty().take(MAX_CAPTION) else if (body?.event == EVENTS[Kind.Reaction]) body?.text.orEmpty() else body?.target ?: body?.text.orEmpty(),
+            text = if (location != null) ApiJson.encodeToString(location.received()) else if (gif != null) ApiJson.encodeToString(gif) else if (contact != null) ApiJson.encodeToString(contact) else if (attachment != null) video?.caption.orEmpty().take(MAX_CAPTION) else if (body?.event == EVENTS[Kind.Reaction]) body?.text.orEmpty() else body?.target ?: body?.text.orEmpty(),
             reply = if (body?.event == null) body?.reply?.cut() else null,
             author = envelope.senderId.takeIf { group },
             forwarded = body?.event == null && body?.forwarded == true,
             sentAt = minOf(body?.sentAt ?: envelope.sentAt, envelope.sentAt),
             serverId = envelope.id,
+            styles = if (plainText) body.styles.within(body.text) else emptyList(),
+            suggestions = if (plainText && chat.members.any { it.id == envelope.senderId && it.agent != null }) cleanSuggestions(body.suggestions) else emptyList(),
             file = file?.let {
                 StoredFile(
                     it.id, it.key, it.width, it.height,
@@ -1242,6 +1249,9 @@ class RemoteChatRepository(
         val picture = keepPicture(message, link.picture?.takeIf { it.size in 1..MAX_LINK_PICTURE })
         return StoredLink(link.url, title, oneLine(link.description, MAX_LINK_DESCRIPTION), picture, link.width, link.height)
     }
+
+    private fun StoredPlace.received() =
+        copy(untold = false, name = if (until == 0L) oneLine(name, MAX_PLACE_NAME) else "", address = if (until == 0L) oneLine(address, MAX_PLACE_ADDRESS) else "")
 
     private fun StoredReply.cut() = copy(id = id.take(64), author = author.take(64), text = text.take(MAX_QUOTE))
 
@@ -1614,6 +1624,7 @@ class RemoteChatRepository(
                 val jpeg = linkPicture(this).takeIf { file -> picture && it.picture && file.exists() }?.readBytes()
                 BodyLink(it.url, it.title, it.description, jpeg, it.width, it.height)
             },
+            styles = styles,
             forwarded = forwarded,
             edits = reply?.id.takeIf { kind == Kind.EditRequest },
         )
@@ -2194,7 +2205,11 @@ class RemoteChatRepository(
         .sortedByDescending { it.lastActivity }
         .map { original ->
             val chat = original.named(names)
-            val messages = chat.messages.filter { !it.kind.isSilent }.map { toMessage(chat, it) }
+            val question = chat.openQuestion(clock())
+            val messages = chat.messages.filter { !it.kind.isSilent }.map {
+                val message = toMessage(chat, it)
+                if (it.key == question) message.copy(suggestions = it.suggestions) else message
+            }
             Chat(
                 contact = toContact(original),
                 messages = messages,
@@ -2242,6 +2257,7 @@ class RemoteChatRepository(
                     val picture = if (it.picture) linkPicture(message).path else null
                     LinkPreview(it.url, it.title, it.description, picture, it.width, it.height)
                 },
+                message.styles,
             )
             Kind.Contact -> message.contact?.let { Content.Person(it) } ?: Content.Unreadable
             Kind.Notice -> Content.Notice(message.text)
@@ -2269,7 +2285,7 @@ class RemoteChatRepository(
             Kind.Gif -> message.gif?.let { Content.Gif(MediaFile.Remote(it.url), it.aspect) }
                 ?: message.file?.let { Content.Gif(message.toMediaFile(), aspectOf(it.width, it.height)) }
                 ?: Content.Unreadable
-            Kind.Location -> message.place?.let { Content.Location(it.place.copy(at = minOf(it.place.at, clock())), it.until, it.ended) }
+            Kind.Location -> message.place?.let { Content.Location(it.place.copy(at = minOf(it.place.at, clock())), it.until, it.ended, it.name, it.address) }
                 ?: Content.Unreadable
             else -> Content.Unreadable
         }
@@ -2377,6 +2393,8 @@ class RemoteChatRepository(
         /** Mais velho que isso, quem ligou já desistiu. */
         const val CALL_FRESH = 60_000L
         const val MAX_QUOTE = 140
+        const val MAX_PLACE_NAME = 100
+        const val MAX_PLACE_ADDRESS = 200
 
         /** O campo da legenda já para aqui. */
         const val MAX_CAPTION = 1_000

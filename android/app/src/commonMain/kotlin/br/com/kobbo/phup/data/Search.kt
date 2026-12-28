@@ -12,7 +12,8 @@ val Content.searchable: List<String>
         is Content.File -> listOf(name)
         // O número também sem espaços nem traços, como muita gente escreve.
         is Content.Person -> listOf(contact.name) + contact.phones + contact.phones.map { phone -> phone.filter { it.isDigit() } }
-        is Content.Audio, is Content.Call, is Content.Erased, is Content.Gif, is Content.Location,
+        is Content.Location -> listOf(name, address).filter { it.isNotEmpty() }
+        is Content.Audio, is Content.Call, is Content.Erased, is Content.Gif,
         is Content.Notice, is Content.Sticker, is Content.Unreadable -> emptyList()
     }
 

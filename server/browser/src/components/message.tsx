@@ -8,10 +8,10 @@ import { Modal } from "@/components/modal"
 import { Avatar, Button, tintOf, useFile } from "@/components/ui"
 import type { Shown } from "@/components/viewer"
 import { saveFile } from "@/lib/files"
-import type { FileInfo } from "@/lib/protocol"
-import { act, files, forward, giveUp, say, tellProblem, useStore, type ChatItem, type MessageItem, type Outgoing } from "@/lib/store"
+import type { FileInfo, Style } from "@/lib/protocol"
+import { act, files, forward, giveUp, say, sendText, tellProblem, useStore, type ChatItem, type MessageItem, type Outgoing } from "@/lib/store"
 import { cn } from "@/lib/utils"
-import { clock, duration, fileSize, isBigEmoji, plain, spans } from "@/lib/words"
+import { blocksOf, clock, duration, fileSize, isBigEmoji, pieces, plain } from "@/lib/words"
 
 const QUICK = ["❤️", "😂", "👍", "😮", "😢", "🙏"]
 const EDIT_WINDOW = 15 * 60_000
@@ -59,6 +59,7 @@ export const MessageBubble = memo(
           <Actions chat={chat} message={message} onDraft={onDraft} onForward={onForward} />
         </div>
         <Reactions chat={chat.id} message={message} />
+        {!!message.suggestions?.length && !chat.closed && <Suggestions chat={chat.id} message={message} />}
       </div>
     )
   },
@@ -124,19 +125,54 @@ function Reactions({ chat, message }: { chat: string; message: MessageItem }) {
   )
 }
 
-export function Words({ text }: { text: string }) {
+export function Words({ text, styles = [] }: { text: string; styles?: Style[] }) {
   return (
     <span className="break-words whitespace-pre-wrap">
-      {spans(text).map((span, at) =>
-        span.url ? (
-          <a key={at} href={span.url} target="_blank" rel="noopener noreferrer" className="text-primary underline underline-offset-2">
-            {span.text}
+      {pieces(text, styles).map((piece, at) => {
+        const look = cn(piece.bold && "font-semibold", piece.italic && "italic")
+        return piece.url ? (
+          <a key={at} href={piece.url} target="_blank" rel="noopener noreferrer" className={cn("text-primary underline underline-offset-2", look)}>
+            {piece.text}
           </a>
+        ) : look ? (
+          <span key={at} className={look}>
+            {piece.text}
+          </span>
         ) : (
-          span.text
+          piece.text
         )
-      )}
+      })}
     </span>
+  )
+}
+
+/** Um texto com listas e destaques. */
+function Styled({ text, styles }: { text: string; styles: Style[] }) {
+  return blocksOf(text, styles).map(({ marker, apart, ...block }, at) => (
+    <div key={at} className={cn("flex gap-1.5", at > 0 && (apart ? "mt-2.5" : "mt-1"))}>
+      {marker && <span className={cn("shrink-0 text-right font-semibold text-primary", marker === "•" ? "min-w-2.5" : "min-w-5")}>{marker}</span>}
+      <div className="min-w-0">
+        <Words {...block} />
+      </div>
+    </div>
+  ))
+}
+
+/** Um toque envia a resposta pronta. */
+function Suggestions({ chat, message }: { chat: string; message: MessageItem }) {
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-2">
+      {message.suggestions?.map((text) => (
+        <button
+          key={text}
+          type="button"
+          onClick={() => sendText(chat, text, message.id)}
+          className="min-h-10 rounded-full border-[1.5px] border-primary bg-card px-4 py-1.5 text-left text-sm font-semibold text-primary outline-none hover:bg-accent focus-visible:ring-3 focus-visible:ring-ring/50"
+        >
+          {text}
+        </button>
+      ))}
+    </div>
   )
 }
 
@@ -147,7 +183,7 @@ function Body({ chat, message, big, onView }: { chat: string; message: MessageIt
       return (
         <>
           {message.link && <LinkCard chat={chat} message={message.id} link={message.link} />}
-          {big ? <span className="text-5xl leading-tight">{text}</span> : <Words text={text} />}
+          {big ? <span className="text-5xl leading-tight">{text}</span> : message.styles?.length ? <Styled text={text} styles={message.styles} /> : <Words text={text} />}
         </>
       )
     case "photo":
@@ -374,7 +410,8 @@ function Place({ text, place }: { text: string; place: NonNullable<MessageItem["
   const where = `${place.latitude},${place.longitude}`
   return (
     <Line icon={<MapPin />}>
-      <p className="font-semibold">{text}</p>
+      <p className="font-semibold">{place.name || text}</p>
+      {place.address && <p className="text-sm text-muted-foreground">{place.address}</p>}
       {place.until > 0 && <p className="text-sm text-muted-foreground">{place.ended ? "Encerrada" : `Até ${clock(place.until)}`}</p>}
       <a
         href={`https://www.openstreetmap.org/?mlat=${place.latitude}&mlon=${place.longitude}#map=16/${where.replace(",", "/")}`}
