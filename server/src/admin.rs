@@ -28,6 +28,7 @@ use crate::{
     auth::{self, client_ip, hash_token, normalize_email, spend_code},
     error::{Error, Result},
     hub::Event,
+    monitor::{self, Service},
     push::Pusher,
 };
 
@@ -53,6 +54,7 @@ pub fn router() -> Router<App> {
         .route("/reports/{id}/reopen", post(reopen))
         .route("/log", get(log_page))
         .route("/system", get(system))
+        .route("/monitor", get(monitor::page))
         .layer(middleware::from_fn(private))
 }
 
@@ -123,7 +125,11 @@ async fn request_code(
     if app.admins.contains(&email) {
         // Sem esperar: a demora do envio também diria quem administra.
         tokio::spawn(async move {
-            if let Err(error) = app.mailer.send_code(&email, &code).await {
+            if let Err(error) = app
+                .monitor
+                .watch(Service::Mail, app.mailer.send_code(&email, &code))
+                .await
+            {
                 tracing::error!("falha ao enviar o código do painel: {error:?}");
             }
         });
@@ -296,6 +302,7 @@ async fn overview(State(app): State<App>, _: Admin) -> Result<Json<Value>> {
         "online": app.hub.online(),
         "days": days,
         "reasons": reasons,
+        "alerts": monitor::alerts(&app).await?.len(),
     })))
 }
 

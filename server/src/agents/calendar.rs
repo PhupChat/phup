@@ -22,7 +22,7 @@ use crate::{
     App,
     auth::{Session, hash_token},
     error::{Error, Result},
-    guardian,
+    guardian, monitor,
 };
 
 const SCOPE: &str = "https://www.googleapis.com/auth/calendar.events.readonly";
@@ -261,10 +261,8 @@ pub async fn appointments(
     let (mut found, mut failed) = (vec![], vec![]);
     for (user, name, sealed) in calendars {
         let token = state::unseal(&app.secret, &owner_of(agent, user), &sealed)?;
-        match google
-            .read(std::str::from_utf8(&token)?, &name, from, to)
-            .await
-        {
+        let read = google.read(std::str::from_utf8(&token)?, &name, from, to);
+        match app.monitor.watch(monitor::Service::Calendar, read).await {
             Ok(events) => found.extend(events),
             Err(error) => {
                 tracing::warn!("uma agenda não abriu: {error}");

@@ -163,6 +163,14 @@ Fica em `/admin`, no mesmo servidor, e só existe quando a variável `ADMIN_EMAI
 
 O painel mostra os números do serviço, as denúncias e as contas, e permite suspender, reativar e desconectar. Tudo o que é feito fica no Registro. O servidor não consegue ler as conversas, e o painel também não mostra com quem cada pessoa fala.
 
+**Monitoria.** O próprio servidor se mede, sem nenhum serviço de fora. A tela mostra pedidos, falhas e tempo de resposta por rota, se o e-mail, o Firebase, a Apple, o coturn e os outros serviços respondem, o disco, a memória e o processador da máquina, quando o servidor ficou fora do ar e os avisos e erros do log. O que pede atenção vira um número ao lado de Monitoria no menu.
+
+- Só há somas a cada 5 minutos, guardadas por 30 dias no nosso banco. Uma rota aparece pelo molde (`/v1/chats/{id}/messages`), nunca com o endereço pedido, e nada diz de quem foi o pedido.
+- Antes de uma mensagem de erro ser guardada, saem dela e-mails, números longos, chaves, caminhos de endereços e quase tudo o que vem entre aspas (`server/src/monitor/scrub.rs`). Nomes soltos no texto não são reconhecidos: não escreva dados de ninguém em um `tracing::warn!` ou `tracing::error!`.
+- Os tempos são faixas: "até 150 ms" quer dizer entre 100 e 150.
+- Ela roda dentro do servidor. Se ele cair, a tela cai junto, e a queda aparece em "Fora do ar" quando ele voltar. Ela não vê falhas dentro do app nos celulares.
+- Para medir outro serviço de fora, envolva a chamada com `app.monitor.watch(Service::..., ...)`.
+
 O código está em `server/admin`: React, Tailwind e os componentes do [shadcn/ui](https://ui.shadcn.com). O `Dockerfile` já o compila junto com o servidor. Para mexer nele:
 
 ```sh

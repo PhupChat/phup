@@ -9,6 +9,7 @@ use axum::{
         State, WebSocketUpgrade,
         ws::{Message as Frame, Utf8Bytes, WebSocket},
     },
+    http::StatusCode,
     response::Response,
 };
 use serde::{Deserialize, Serialize};
@@ -16,7 +17,8 @@ use tokio::{sync::mpsc, time};
 use uuid::Uuid;
 
 use crate::{
-    App, auth::Session, browsers, chats, chats::Envelope, keys::Blob, positions::Position, safety,
+    App, auth::Session, browsers, chats, chats::Envelope, error::Error, keys::Blob,
+    positions::Position, safety,
 };
 
 /// Eventos perdidos não são guardados: ao reconectar, o app busca o que faltou pela API.
@@ -219,6 +221,25 @@ async fn run(app: App, session: Session, mut socket: WebSocket) {
     browsers::phone_changed(&app, &session);
 }
 
+/// Não é um pedido HTTP, mas conta na monitoria como um: é por aqui que sai quase toda mensagem.
+async fn send(
+    app: &App,
+    session: &Session,
+    chat: Uuid,
+    message: chats::NewMessage,
+) -> Result<chats::Sent, (StatusCode, &'static str, &'static str)> {
+    let work = async {
+        let sent = chats::post(app, session, chat, message).await;
+        sent.map_err(Error::describe)
+    };
+    let status = |sent: &Result<_, (StatusCode, _, _)>| match sent {
+        Ok(_) => StatusCode::OK,
+        Err((status, ..)) => *status,
+    };
+    let name = "Mensagem pela conexão aberta".into();
+    app.monitor.serve(name, work, status).await
+}
+
 async fn handle(app: &App, session: &Session, text: &str) -> Option<Reply> {
     match serde_json::from_str(text).ok()? {
         Command::Typing { chat_id } => {
@@ -240,21 +261,18 @@ async fn handle(app: &App, session: &Session, text: &str) -> Option<Reply> {
             request_id,
             chat_id,
             message,
-        } => Some(match chats::post(app, session, chat_id, message).await {
+        } => Some(match send(app, session, chat_id, message).await {
             Ok(sent) => Reply::Sent {
                 request_id,
                 id: sent.id,
                 sent_at: sent.sent_at,
             },
-            Err(error) => {
-                let (status, code, message) = error.describe();
-                Reply::Refused {
-                    request_id,
-                    status: status.as_u16(),
-                    code,
-                    message,
-                }
-            }
+            Err((status, code, message)) => Reply::Refused {
+                request_id,
+                status: status.as_u16(),
+                code,
+                message,
+            },
         }),
     }
 }

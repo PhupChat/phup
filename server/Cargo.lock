@@ -2493,6 +2493,7 @@ dependencies = [
  "phup-crypto",
  "rand 0.9.5",
  "reqwest",
+ "rustix",
  "serde",
  "serde_json",
  "sha1",

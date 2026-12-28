@@ -14,6 +14,7 @@ use crate::{
     error::{Error, Result},
     hub::Event,
     keys::Blob,
+    monitor,
 };
 
 /// Uma foto de celular reduzida fica bem abaixo disso.
@@ -160,7 +161,11 @@ pub async fn check(
         selfie: selfie.0,
     };
     let attempt = start(&app, session.user_id).await?;
-    let reading = match reader.read(photos).await {
+    let reading = match app
+        .monitor
+        .watch(monitor::Service::Documents, reader.read(photos))
+        .await
+    {
         Ok(reading) => reading,
         Err(error) => {
             // A falha não é da pessoa, então não conta como tentativa.

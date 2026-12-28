@@ -41,6 +41,19 @@ export function formatDuration(seconds: number) {
   return hours > 0 ? `${hours} h ${minutes} min` : `${minutes} min`
 }
 
+const decimal = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 })
+
+/** Arredonda para baixo perto de 100: 99,97% no ar não é 100%. */
+export const formatPercent = (value: number) => `${decimal.format(value < 100 ? Math.min(value, 99.9) : value)}%`
+
+/** Com espaço que não quebra a linha, para caber no eixo dos gráficos. */
+export function formatMs(value: number | null) {
+  if (value === null) return "–"
+  if (value > 60_000) return "mais de 1 min"
+  if (value >= 1000) return `${decimal.format(value / 1000)}\u00a0s`
+  return value > 0 && value < 1 ? "menos de 1 ms" : `${number.format(Math.round(value))}\u00a0ms`
+}
+
 const reasons: Record<string, string> = {
   spam: "Spam ou golpe",
   harassment: "Assédio ou ofensa",
