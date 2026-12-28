@@ -95,8 +95,27 @@ async fn outside() -> (String, Shared) {
                 "age": ["Monday, December 28, 2026", "2026-12-28", "1 day ago", null] } },
         }))
     };
+    let places = async |State(shared): State<Shared>,
+                        headers: HeaderMap,
+                        Query(asked): Query<Vec<(String, String)>>| {
+        assert_eq!(headers["x-subscription-token"], "chave-brave");
+        let near = asked.iter().find(|(name, _)| name == "location");
+        let near = near.map_or("", |(_, near)| near);
+        let searched = format!("{} em {near}", asked[0].1);
+        shared.lock().unwrap().searched.push(searched);
+        Json(json!({
+            "type": "locations",
+            "results": [
+                { "title": "Sem ponto", "coordinates": null },
+                { "title": "Mercado Público", "coordinates": [-27.5969, -48.5495],
+                  "postal_address": { "type": "PostalAddress", "displayAddress": "R. Jerônimo Coelho, 60" } },
+            ],
+            "cities": [{ "name": "Florianópolis", "coordinates": [-27.6, -48.5] }],
+        }))
+    };
     let router = Router::new()
         .route("/res/v1/llm/context", routing::get(search))
+        .route("/res/v1/local/place_search", routing::get(places))
         .route("/chat/completions", routing::post(chat))
         .route("/token", routing::post(token))
         .route("/revoke", routing::post(revoke))
@@ -1099,4 +1118,108 @@ async fn pesquisa_na_internet_ate_o_limite_do_dia(db: PgPool) {
     assert!(result(7).contains("as pesquisas de hoje acabaram"));
     let searched = world.outside.lock().unwrap().searched.clone();
     assert_eq!(searched, ["previsão do tempo"; 2]);
+}
+
+#[sqlx::test]
+async fn formata_sugere_respostas_e_mostra_o_mapa(db: PgPool) {
+    let mut world = World::new(db).await;
+    let mut ana = world.person("ana").await;
+    world.person("beto").await;
+    let chat = world.group(&ana, &["beto"]).await;
+    world.app.agents.mind.as_mut().unwrap().daily_calls = 10;
+    world.add(&ana, chat, "viagens").await;
+    world.pass(10_000).await;
+    world.read(&mut ana, chat).await;
+
+    world
+        .text(&mut ana, chat, "@malu onde a gente almoça?")
+        .await;
+    let lost = json!({ "texto": "Aqui", "mapa": [3] });
+    let answer = json!({
+        "texto": "Que tal **amanhã**?\n- Mercado Público\n- Praia",
+        "sugestoes": ["Pode **ser**", "Pode ser", "", "x".repeat(41), "Prefiro sábado"],
+        "mapa": [1, 1],
+    });
+    world.will([
+        call(
+            "procurar_lugar",
+            json!({ "busca": "mercado  público", "cidade": "florianopolis brasil" }),
+        ),
+        call("falar", lost),
+        call("falar", answer),
+    ]);
+    world.pass(3_000).await;
+    let asked = world.asked();
+    let result = |n: usize| asked[2]["messages"][n]["content"].as_str().unwrap();
+    assert!(result(3).contains("\"numero\":1") && result(3).contains("Jerônimo Coelho"));
+    assert!(result(3).contains("Florianópolis") && !result(3).contains("Sem ponto"));
+    assert!(result(5).starts_with("Erro"));
+    assert_eq!(
+        world.outside.lock().unwrap().searched,
+        ["mercado público em florianopolis brasil"]
+    );
+
+    let said = world.read(&mut ana, chat).await;
+    assert_eq!(said.len(), 2);
+    assert_eq!(
+        said[1]["text"],
+        "Que tal amanhã?\n• Mercado Público\n• Praia"
+    );
+    assert_eq!(
+        said[1]["styles"],
+        json!([
+            { "look": "bold", "start": 8, "end": 14 },
+            { "look": "item", "start": 16, "end": 33 },
+            { "look": "item", "start": 34, "end": 41 },
+        ])
+    );
+    assert_eq!(
+        said[1]["suggestions"],
+        json!(["Pode ser", "Prefiro sábado"])
+    );
+    assert!(said[1]["location"].is_null());
+    let pin = &said[0]["location"];
+    assert_eq!(pin["name"], "Mercado Público");
+    assert_eq!(pin["address"], "R. Jerônimo Coelho, 60");
+    assert_eq!(pin["place"]["latitude"], -27.5969);
+    assert!(said[0]["text"].as_str().unwrap().contains("openstreetmap"));
+}
+
+#[sqlx::test]
+async fn os_lembretes_aparecem_para_quem_esta_no_grupo(db: PgPool) {
+    let mut world = World::new(db).await;
+    let mut ana = world.person("ana").await;
+    let beto = world.person("beto").await;
+    let caio = world.person("caio").await;
+    let chat = world.group(&ana, &["beto"]).await;
+    world.add(&ana, chat, "familia").await;
+    world.pass(10_000).await;
+    let path = format!("/groups/{chat}/agent");
+    let status = world.ok(&beto, Method::GET, &path, Value::Null).await;
+    assert_eq!(status["reminders"], json!([]));
+
+    world
+        .text(&mut ana, chat, "@lia lembra da escola e do dentista")
+        .await;
+    let remind = |hours: i64, text: &str| {
+        let at = clock::rfc3339(world.now + hours * clock::HOUR)[..16].to_owned();
+        call("lembrar", json!({ "quando": at, "texto": text }))
+    };
+    let calls = [remind(5, "Escola"), remind(2, "Dentista"), silence()];
+    world.will(calls);
+    world.pass(3_000).await;
+    let status = world.ok(&beto, Method::GET, &path, Value::Null).await;
+    let texts = |status: &Value| -> Vec<String> {
+        let all = status["reminders"].as_array().unwrap().iter();
+        all.map(|r| r["text"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(texts(&status), ["Dentista", "Escola"]);
+    assert!(status["reminders"][0]["at"].as_i64().unwrap() > world.now);
+    world.refused(&caio, Method::GET, &path, Value::Null).await;
+
+    // Depois de avisar, ele sai da lista.
+    world.pass(3 * clock::HOUR).await;
+    let status = world.ok(&beto, Method::GET, &path, Value::Null).await;
+    assert_eq!(texts(&status), ["Escola"]);
 }

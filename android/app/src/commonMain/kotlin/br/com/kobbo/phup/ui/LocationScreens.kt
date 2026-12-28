@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -228,7 +229,7 @@ fun MapScreen(repository: ChatRepository, chatId: String, messageId: String, onB
                 )
                 if (!following) {
                     RoundButton(
-                        PhupIcons.Target, "Ir para a pessoa", { following = true },
+                        PhupIcons.Target, if (content.name.isEmpty()) "Ir para a pessoa" else "Ir para o lugar", { following = true },
                         Modifier.shadow(4.dp, CircleShape), background = Color.White, tint = PhupColors.Accent,
                     )
                 }
@@ -243,23 +244,23 @@ fun MapScreen(repository: ChatRepository, chatId: String, messageId: String, onB
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val person = chat.contactOf(message, me)
-                Avatar(person, 38.dp)
+                if (content.name.isEmpty()) Avatar(person, 38.dp) else Icon(PhupIcons.Pin, contentDescription = null, tint = PhupColors.Accent, modifier = Modifier.size(30.dp))
                 Column(Modifier.weight(1f)) {
                     Text(
-                        if (message.mine) "Você" else person.name,
+                        content.name.ifEmpty { if (message.mine) "Você" else person.name },
                         style = MaterialTheme.typography.titleMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        if (content.shared) content.status(now) else "Enviada às ${message.time}",
+                        if (content.shared) content.status(now) else content.address.ifEmpty { "Enviada às ${message.time}" },
                         style = MaterialTheme.typography.bodyMedium,
                         color = PhupColors.Muted,
                     )
                 }
                 if (message.mine && content.isLive(now)) {
                     TextButton({ repository.stopSharing(chatId) }) { Text("Parar") }
-                } else if (!message.mine) {
+                } else if (!message.mine || content.name.isNotEmpty()) {
                     TextButton({ platform.openRoute(content.place) }) { Text("Como chegar") }
                 }
             }

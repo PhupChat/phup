@@ -100,12 +100,14 @@ fun LocationContent(
         MapPicture(content.place, person.takeIf { content.shared }, Modifier.fillMaxWidth().height(132.dp).clip(RoundedCornerShape(14.dp)))
         Column(Modifier.padding(start = 7.dp, end = 7.dp, top = 6.dp)) {
             Text(
-                if (content.shared) "Localização em tempo real" else "Localização",
+                if (content.shared) "Localização em tempo real" else content.name.ifEmpty { "Localização" },
                 style = MaterialTheme.typography.bodyLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = if (mine) PhupColors.OnMine else PhupColors.Ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
-            content.status(now).takeIf { it.isNotEmpty() }?.let {
+            content.address.ifEmpty { content.status(now) }.takeIf { it.isNotEmpty() }?.let {
                 Text(it, style = MaterialTheme.typography.labelMedium, color = if (mine) PhupColors.MineMuted else PhupColors.Muted)
             }
         }

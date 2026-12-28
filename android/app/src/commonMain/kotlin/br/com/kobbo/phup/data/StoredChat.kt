@@ -96,6 +96,9 @@ class StoredMessage(
     val link: StoredLink? = null,
     val forwarded: Boolean = false,
     val edited: Boolean = false,
+    val styles: List<StoredStyle> = emptyList(),
+    /** Respostas prontas a uma pergunta de um agente. */
+    val suggestions: List<String> = emptyList(),
 ) {
     /** Uma mensagem comum, que dá para citar, reagir e apagar. */
     val isPlain get() = kind == Kind.Text || kind == Kind.Location || kind == Kind.Contact || kind == Kind.Gif || file != null
@@ -135,7 +138,11 @@ class StoredMessage(
         text: String = this.text,
         link: StoredLink? = this.link,
         edited: Boolean = this.edited,
-    ) = StoredMessage(key, kind, mine, text, sentAt, serverId, failed, payload, generation, file, author, reply, reactions, link, forwarded, edited)
+    ) = StoredMessage(
+        key, kind, mine, text, sentAt, serverId, failed, payload, generation, file, author, reply, reactions, link, forwarded, edited,
+        // Os destaques valem para as posições do texto antigo.
+        styles = if (text == this.text) styles else emptyList(), suggestions = suggestions,
+    )
 }
 
 /** O que foi citado. O texto vai junto porque quem recebe pode não ter mais a mensagem. */
@@ -200,6 +207,8 @@ data class MessageExtras(
     val link: StoredLink? = null,
     val forwarded: Boolean = false,
     val edited: Boolean = false,
+    val styles: List<StoredStyle> = emptyList(),
+    val suggestions: List<String> = emptyList(),
 )
 
 @Serializable
