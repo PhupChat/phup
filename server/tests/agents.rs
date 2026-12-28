@@ -10,12 +10,17 @@ use aes_gcm::{
     Aes256Gcm, KeyInit,
     aead::{Aead, Payload},
 };
-use axum::{Form, Json, Router, extract::State, routing};
+use axum::{
+    Form, Json, Router,
+    extract::{Query, State},
+    http::HeaderMap,
+    routing,
+};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use phup_crypto::{Device, Invitee};
 use phup_server::{
     App,
-    agents::{self, Agents, calendar::Google, clock, mind::Mind, worker},
+    agents::{self, Agents, calendar::Google, clock, mind::Mind, web::Web, worker},
     auth::hash_token,
     hub::Hub,
     mail::Mailer,
@@ -35,6 +40,8 @@ struct Outside {
     /// O modelo recusa pedidos com imagens.
     blind: bool,
     asked: Vec<Value>,
+    /// O que foi pesquisado na internet.
+    searched: Vec<String>,
     revoked: usize,
     scope: String,
     events: Vec<Value>,
@@ -75,7 +82,21 @@ async fn outside() -> (String, Shared) {
         Json(json!({ "items": shared.lock().unwrap().events }))
     };
     let rates = async || Json(json!([{ "data": "28/12/2026", "valor": "5.4321" }]));
+    let search = async |State(shared): State<Shared>,
+                        headers: HeaderMap,
+                        Query(asked): Query<Vec<(String, String)>>| {
+        assert_eq!(headers["x-subscription-token"], "chave-brave");
+        assert!(asked.contains(&("safesearch".into(), "strict".into())));
+        shared.lock().unwrap().searched.push(asked[0].1.clone());
+        let page = "https://exemplo.com/praia";
+        Json(json!({
+            "grounding": { "generic": [{ "url": page, "title": "Praia", "snippets": ["Sol no dia 3"] }], "map": [] },
+            "sources": { page: { "title": "Praia", "hostname": "exemplo.com",
+                "age": ["Monday, December 28, 2026", "2026-12-28", "1 day ago", null] } },
+        }))
+    };
     let router = Router::new()
+        .route("/res/v1/llm/context", routing::get(search))
         .route("/chat/completions", routing::post(chat))
         .route("/token", routing::post(token))
         .route("/revoke", routing::post(revoke))
@@ -141,6 +162,11 @@ impl World {
             agents: Agents {
                 mind: Some(mind),
                 google: Some(google),
+                web: Some(Web {
+                    url: outside_url.clone(),
+                    key: "chave-brave".into(),
+                    daily: 2,
+                }),
                 rates: outside_url,
                 http: http.clone(),
             },
@@ -1024,4 +1050,53 @@ async fn so_abre_fotos_depois_de_avisar_e_longe_de_adolescentes(db: PgPool) {
     world.will([silence()]);
     world.pass(3_000).await;
     assert_eq!(images(&world.asked()[0]).len(), 1);
+}
+
+#[sqlx::test]
+async fn pesquisa_na_internet_ate_o_limite_do_dia(db: PgPool) {
+    let mut world = World::new(db).await;
+    let mut ana = world.person("ana").await;
+    world.person("beto").await;
+    let chat = world.group(&ana, &["beto"]).await;
+
+    world.app.agents.mind.as_mut().unwrap().daily_calls = 10;
+
+    // Sem a chave, a ferramenta nem aparece.
+    let web = world.app.agents.web.take();
+    world.add(&ana, chat, "viagens").await;
+    world.pass(10_000).await;
+    let intro = world.read(&mut ana, chat).await;
+    assert!(!intro[0]["text"].as_str().unwrap().contains("Brave"));
+    world.text(&mut ana, chat, "@malu vai fazer sol?").await;
+    world.will([call("pesquisar", json!({ "busca": "sol" })), silence()]);
+    world.pass(3_000).await;
+    let asked = world.asked();
+    assert!(!asked[0]["tools"].to_string().contains("pesquisar"));
+    assert!(
+        asked[1]["messages"][3]["content"]
+            .as_str()
+            .unwrap()
+            .starts_with("Erro")
+    );
+    world.read(&mut ana, chat).await;
+
+    // Com ela, avisa o grupo antes.
+    world.app.agents.web = web;
+    world.text(&mut ana, chat, "@malu e agora?").await;
+    let search = || call("pesquisar", json!({ "busca": "  previsão   do tempo " }));
+    let answer = call(
+        "falar",
+        json!({ "texto": "Sol! https://exemplo.com/praia" }),
+    );
+    world.will([search(), search(), search(), answer]);
+    world.pass(3_000).await;
+    let said = world.read(&mut ana, chat).await;
+    assert!(said[0]["text"].as_str().unwrap().contains("Brave"));
+    assert_eq!(said[1]["text"], "Sol! https://exemplo.com/praia");
+    let asked = world.asked();
+    let result = |n: usize| asked[3]["messages"][n]["content"].as_str().unwrap();
+    assert!(result(3).contains("Sol no dia 3") && result(3).contains("\"2026-12-28\""));
+    assert!(result(7).contains("as pesquisas de hoje acabaram"));
+    let searched = world.outside.lock().unwrap().searched.clone();
+    assert_eq!(searched, ["previsão do tempo"; 2]);
 }

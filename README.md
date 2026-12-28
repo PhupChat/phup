@@ -115,7 +115,7 @@ Quem administra um grupo pode colocar nele um agente de IA, ao criar o grupo ou 
 - **Limites.** Fala no máximo 6 vezes por dia sem ser chamado e faz até `AGENT_DAILY_CALLS` pedidos ao modelo por dia em cada grupo (60 se vazio).
 - **Memória.** Até 80 mensagens dos últimos 7 dias, anotações e lembretes, cifrados no banco com uma chave tirada do `PHUP_SECRET`. Trocar o `PHUP_SECRET` faz os agentes pararem: remova-os e coloque de novo.
 - **Fotos.** As novas vão com a conversa para o modelo, até 3 por pedido. Quando alguém fala com ele, vão também as dos últimos 2 dias e aquelas a que a pessoa respondeu. O servidor guarda a foto cifrada enquanto a mensagem estiver na memória dele. Um agente que entrou quando ainda não via fotos avisa o grupo antes de abrir a primeira. Se o modelo recusar as fotos, ele responde sem elas e diz que não abriram.
-- **O que ele não faz.** Não abre vídeos, áudios nem arquivos, não vê a localização, não navega na internet, não ouve chamadas e não conversa a dois.
+- **O que ele não faz.** Não abre vídeos, áudios nem arquivos, não vê a localização, não abre os links mandados no grupo, não ouve chamadas e não conversa a dois.
 - **Adolescentes.** Em um grupo com alguém sob guarda, só o guardião pode colocar o agente, e ele não abre fotos. Contas com guardião não ligam a agenda.
 
 Para ligar, crie a chave em Vultr > Serverless Inference e escolha um modelo que use ferramentas e, para as fotos, que enxergue:
@@ -128,6 +128,8 @@ cargo run --example agente -- <modelo>  # diz se ele serve e se vê fotos
 ```
 
 Depois, preencha `VULTR_INFERENCE_KEY` e `AGENT_MODEL`. Sem as duas, o app não mostra os agentes, e os que já existem ficam calados. Só `server/src/agents/mind.rs` conhece o serviço: qualquer um com a API no formato da OpenAI serve, com `AGENT_URL`.
+
+**Pesquisa na internet.** Crie uma chave em [brave.com/search/api](https://brave.com/search/api/), no plano Search, e preencha `BRAVE_SEARCH_KEY`. Cada mil pesquisas custam US$ 5, e há US$ 5 de crédito grátis por mês (valores de dezembro de 2026). Cada grupo pode fazer `AGENT_DAILY_SEARCHES` por dia (10 se vazio). Só o texto da busca sai daqui, sem o grupo nem quem perguntou, e o modelo é instruído a não pôr nele dados pessoais. A Brave o guarda por até 90 dias. Os agentes que já estão em grupos avisam antes de começar a pesquisar. Só `server/src/agents/web.rs` conhece o serviço.
 
 **Google Agenda.** No Google Cloud, ative a Google Calendar API, configure a tela de consentimento com o escopo `calendar.events.readonly` e crie um cliente OAuth do tipo "Aplicativo da Web", com o redirecionamento `https://phup.com.br/agenda`. Preencha `GOOGLE_CLIENT_ID` e `GOOGLE_CLIENT_SECRET`. Esse escopo é sensível: até o Google verificar o app, só contas de teste conseguem ligar a agenda. Cada pessoa liga a sua, só para leitura, e o que ela marcou como particular aparece como "ocupado".
 

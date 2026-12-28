@@ -125,6 +125,9 @@ pub struct Memory {
     /// O grupo já sabe que ele vê fotos. Antes disso, nenhuma é aberta.
     #[serde(default)]
     pub told_photos: bool,
+    /// O grupo já sabe que ele pesquisa na internet. Antes disso, ele não pesquisa.
+    #[serde(default)]
+    pub told_web: bool,
     /// Último envelope já lido.
     pub synced: i64,
     pub title: String,
@@ -136,10 +139,13 @@ pub struct Memory {
     pub last_number: u32,
     pub outbox: Vec<Outgoing>,
     pub pending: Option<Pending>,
-    /// O dia dos dois contadores abaixo, em Brasília.
+    /// O dia dos três contadores abaixo, em Brasília.
     pub day: String,
     /// Pedidos feitos ao modelo no dia.
     pub calls: u32,
+    /// Pesquisas feitas no dia.
+    #[serde(default)]
+    pub searches: u32,
     /// Vezes em que falou no dia sem ninguém chamar.
     pub volunteered: u32,
     /// Já avisou hoje que chegou ao limite.

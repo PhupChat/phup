@@ -12,6 +12,7 @@ pub mod mind;
 mod photos;
 pub mod rates;
 pub mod state;
+pub mod web;
 pub mod worker;
 
 use axum::{
@@ -46,6 +47,8 @@ pub struct Agents {
     pub mind: Option<mind::Mind>,
     /// Sem ele, não dá para ligar agendas.
     pub google: Option<calendar::Google>,
+    /// Sem ele, os agentes não pesquisam na internet.
+    pub web: Option<web::Web>,
     pub rates: String,
     pub http: reqwest::Client,
 }
@@ -55,6 +58,7 @@ impl Default for Agents {
         Self {
             mind: None,
             google: None,
+            web: None,
             rates: rates::URL.into(),
             http: reqwest::Client::new(),
         }
