@@ -19,6 +19,7 @@ import br.com.kobbo.phup.ui.PhupNavigation
 import br.com.kobbo.phup.ui.PhupTheme
 import br.com.kobbo.phup.ui.SignUpScreen
 import br.com.kobbo.phup.ui.WithCallBar
+import br.com.kobbo.phup.ui.calendarTicketIn
 import br.com.kobbo.phup.ui.personIn
 import br.com.kobbo.phup.ui.showBehindSystemBars
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -30,9 +31,13 @@ class MainActivity : ComponentActivity() {
     /** Usuário de um endereço do Phup aberto fora do app, até a pessoa responder se quer a conversa. */
     private val requestedPerson = MutableStateFlow<String?>(null)
 
+    /** O bilhete da página que liga o Google Agenda, até a pessoa confirmar. */
+    private val requestedCalendar = MutableStateFlow<String?>(null)
+
     private fun follow(intent: Intent) {
         requestedChat.value = intent.getStringExtra(Notifier.CHAT_ID)
         requestedPerson.value = intent.dataString?.let(::personIn)
+        requestedCalendar.value = intent.dataString?.let(::calendarTicketIn)
     }
 
     override fun onStart() {
@@ -57,20 +62,25 @@ class MainActivity : ComponentActivity() {
         val app = application as PhupApp
         showBehindSystemBars(app.theme.scheme.value.palette)
         setContent {
-            PhupTheme(app.theme) { PhupRoot(app, requestedChat, requestedPerson) }
+            PhupTheme(app.theme) { PhupRoot(app, requestedChat, requestedPerson, requestedCalendar) }
         }
     }
 }
 
 @Composable
-private fun PhupRoot(app: PhupApp, requestedChat: MutableStateFlow<String?>, requestedPerson: MutableStateFlow<String?>) {
+private fun PhupRoot(
+    app: PhupApp,
+    requestedChat: MutableStateFlow<String?>,
+    requestedPerson: MutableStateFlow<String?>,
+    requestedCalendar: MutableStateFlow<String?>,
+) {
     val context = LocalContext.current
     val startCall = { id: String, video: Boolean -> context.startActivity(CallActivity.call(context, id, video)) }
     val demoCall: @Composable (String, () -> Unit) -> Unit = { id, onEnd -> DemoCallScreen(app.demoRepository, id, onEnd) }
     val accounts = app.accounts
     if (accounts == null) {
         PhupNavigation(
-            app.demoRepository, app.theme, requestedChat, requestedPerson, app.calls.ongoing,
+            app.demoRepository, app.theme, requestedChat, requestedPerson, requestedCalendar, app.calls.ongoing,
             onCall = startCall, demoCall = demoCall, onLogout = null, onDeleteAccount = null,
         )
         return
@@ -84,7 +94,7 @@ private fun PhupRoot(app: PhupApp, requestedChat: MutableStateFlow<String?>, req
             NotificationPermission()
             WithCallBar(app.calls, onOpen = { context.startActivity(CallActivity.show(context)) }) {
                 PhupNavigation(
-                    current.repository, app.theme, requestedChat, requestedPerson, app.calls.ongoing,
+                    current.repository, app.theme, requestedChat, requestedPerson, requestedCalendar, app.calls.ongoing,
                     onCall = startCall,
                     demoCall = demoCall,
                     onLogout = {

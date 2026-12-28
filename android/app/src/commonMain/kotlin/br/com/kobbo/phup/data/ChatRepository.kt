@@ -103,11 +103,23 @@ interface ChatRepository {
 
     // Grupos
 
-    /** Devolve o id da conversa. */
-    suspend fun createGroup(title: String, usernames: List<String>): String
+    /** Devolve o id da conversa. Com [agent], um agente de IA entra junto. */
+    suspend fun createGroup(title: String, usernames: List<String>, agent: String? = null): String
     suspend fun addMembers(chatId: String, usernames: List<String>)
     suspend fun removeMember(chatId: String, userId: String)
     suspend fun makeAdmin(chatId: String, userId: String)
+
+    /** Os agentes de IA prontos. Vazio se não dá para usá-los. */
+    suspend fun agents(): List<AgentDto>
+    suspend fun addAgent(chatId: String, kind: String)
+    suspend fun agent(chatId: String): AgentStatusDto?
+
+    /** O endereço que a pessoa abre no navegador para ligar a agenda dela ao agente. */
+    suspend fun calendarLink(chatId: String): String
+
+    /** Termina a ligação começada em [calendarLink] e devolve o id do grupo. */
+    suspend fun connectCalendar(ticket: String): String
+    suspend fun disconnectCalendar(chatId: String)
     suspend fun leaveGroup(chatId: String)
     fun renameGroup(chatId: String, title: String)
 

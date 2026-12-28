@@ -201,14 +201,18 @@ data class Reaction(val emoji: String, val name: String, val mine: Boolean)
 
 data class ScheduledMessage(val id: String, val text: String, val sendAt: Long)
 
-data class GroupMember(val id: String, val name: String, val username: String?, val admin: Boolean, val isMe: Boolean, val photo: String?)
+data class GroupMember(val id: String, val name: String, val username: String?, val admin: Boolean, val isMe: Boolean, val photo: String?, val isAgent: Boolean = false)
 
 data class GroupInfo(
     /** Quem participa agora, com quem administra primeiro. */
     val members: List<GroupMember>,
     val iAmAdmin: Boolean,
     val left: Boolean,
-)
+) {
+    /** O agente de IA do grupo, que lê a conversa no servidor. */
+    val agent get() = members.find { it.isAgent }
+    val people get() = members.count { !it.isAgent }
+}
 
 data class Chat(
     val contact: Contact,

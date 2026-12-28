@@ -39,6 +39,7 @@ import br.com.kobbo.phup.ui.PhupTheme
 import br.com.kobbo.phup.ui.Preferences
 import br.com.kobbo.phup.ui.SignUpScreen
 import br.com.kobbo.phup.ui.ThemeSettings
+import br.com.kobbo.phup.ui.calendarTicketIn
 import br.com.kobbo.phup.ui.personIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -112,6 +113,7 @@ class PhupPhone(server: String?, folder: String? = null) {
     /** Um endereço do Phup aberto fora do app, como o botão da página de uma pessoa. */
     fun follow(address: String) {
         requestedPerson.value = personIn(address)
+        requestedCalendar.value = calendarTicketIn(address)
     }
 
     /** A tela que o app mostra. */
@@ -142,12 +144,13 @@ private fun Root(phone: PhupPhone) {
 
 private val requestedChat = MutableStateFlow<String?>(null)
 private val requestedPerson = MutableStateFlow<String?>(null)
+private val requestedCalendar = MutableStateFlow<String?>(null)
 
 @Composable
 private fun Screens(phone: PhupPhone, repository: ChatRepository, onLogout: (() -> Unit)?, onDeleteAccount: (suspend () -> Unit)?) {
     phone.stage.Over {
         PhupNavigation(
-            repository, phone.theme, requestedChat, requestedPerson, phone.calls.ongoing,
+            repository, phone.theme, requestedChat, requestedPerson, requestedCalendar, phone.calls.ongoing,
             onCall = phone.stage::call,
             demoCall = { id, onEnd -> DemoCallScreen(phone.demo, id, onEnd) },
             onLogout = onLogout, onDeleteAccount = onDeleteAccount,

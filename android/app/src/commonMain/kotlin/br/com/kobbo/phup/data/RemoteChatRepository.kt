@@ -682,11 +682,12 @@ class RemoteChatRepository(
     /** O nome da agenda, pelo id da pessoa. Vale também nos grupos. */
     private fun phoneNames() = stored.value.mapNotNull { chat -> chat.phone?.let { phone -> chat.peer?.id?.let { it to phone.name } } }.toMap()
 
-    override suspend fun createGroup(title: String, usernames: List<String>): String {
+    override suspend fun createGroup(title: String, usernames: List<String>, agent: String?): String {
         val chat = syncing.withLock {
             api.createGroup(newGroupId, usernames).also {
                 addChat(it, invited = false)
                 tellWaiting(it, usernames)
+                if (agent != null) invite(agent, it.id)
             }
         }
         newGroupId = newId()
@@ -713,6 +714,35 @@ class RemoteChatRepository(
         val text = if (waiting.size == 1) "$names entra no grupo quando o convite for aceito." else "Entram no grupo quando o convite for aceito: $names."
         commit(chat.id) { it.copy(messages = it.messages + notice(text)) }
     }
+
+    /** Junto com um grupo novo. Se o agente não puder entrar, o grupo já existe e segue sem ele. */
+    private suspend fun invite(agent: String, chatId: String) {
+        val problem = try {
+            sync(api.addAgent(chatId, agent))
+            return
+        } catch (e: ApiException) {
+            e.message.orEmpty()
+        } catch (_: IOException) {
+            "Tente de novo nos dados do grupo."
+        }
+        commit(chatId) { it.copy(messages = it.messages + notice("O agente de IA não entrou no grupo. $problem".trim())) }
+    }
+
+    override suspend fun agents() = api.agents()
+
+    override suspend fun addAgent(chatId: String, kind: String) {
+        syncing.withLock { sync(api.addAgent(chatId, kind)) }
+        // Já abre as chaves novas e conta o nome do grupo ao agente.
+        find(chatId)?.let { announce(chatId, Kind.GroupTitle, it.title) }
+    }
+
+    override suspend fun agent(chatId: String) = api.agent(chatId)
+
+    override suspend fun calendarLink(chatId: String) = api.calendarLink(chatId)
+
+    override suspend fun connectCalendar(ticket: String) = api.connectCalendar(ticket)
+
+    override suspend fun disconnectCalendar(chatId: String) = api.disconnectCalendar(chatId)
 
     override suspend fun removeMember(chatId: String, userId: String) {
         api.removeMember(chatId, userId)
@@ -969,13 +999,15 @@ class RemoteChatRepository(
         acknowledge(remote.id)
     }
 
+    private fun toStored(member: MemberDto) = StoredMember(member.id, member.username, member.name, member.admin, agent = member.agent)
+
     private fun StoredChat.updatePeople(remote: ChatDto): StoredChat {
         val others = remote.members.filter { it.id != user.id }
         if (!group) {
             val same = others.find { it.id == peer?.id } ?: return this
             return copy(peer = UserDto(same.id, same.username, same.name))
         }
-        val now = others.map { StoredMember(it.id, it.username, it.name, it.admin) }
+        val now = others.map(::toStored)
         val ids = now.map { it.id }.toSet()
         val gone = members.filter { it.id !in ids }
         val notices = buildList {
@@ -2103,7 +2135,7 @@ class RemoteChatRepository(
                 id = remote.id,
                 openedAt = clock(),
                 group = true,
-                members = others.map { StoredMember(it.id, it.username, it.name, it.admin) },
+                members = others.map(::toStored),
                 admin = remote.members.any { it.id == user.id && it.admin },
                 messages = if (invited) listOf(notice("Você entrou no grupo.")) else emptyList(),
             )
@@ -2177,7 +2209,7 @@ class RemoteChatRepository(
     }
 
     private fun toGroupInfo(chat: StoredChat): GroupInfo {
-        val others = chat.members.filter { it.active }.map { GroupMember(it.id, it.label, it.username, it.admin, isMe = false, photoPath(it.id)) }
+        val others = chat.members.filter { it.active }.map { GroupMember(it.id, it.label, it.username, it.admin, isMe = false, photoPath(it.id), isAgent = it.agent != null) }
         val mine = GroupMember(user.id, user.name.orEmpty(), user.username, chat.admin, isMe = true, photoPath(user.id))
         val all = if (chat.left) others else others + mine
         return GroupInfo(

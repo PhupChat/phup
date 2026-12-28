@@ -29,6 +29,8 @@ fun PhupNavigation(
     settings: ThemeSettings,
     requestedChat: MutableStateFlow<String?>,
     requestedPerson: MutableStateFlow<String?>,
+    /** O bilhete da página que liga o Google Agenda a um agente. */
+    requestedCalendar: MutableStateFlow<String?>,
     /** As chamadas em andamento nos grupos. */
     ongoing: StateFlow<Map<String, OngoingCall>>,
     onCall: (chatId: String, video: Boolean) -> Unit,
@@ -160,11 +162,15 @@ fun PhupNavigation(
                 onBack = nav::popBackStack,
                 onAlerts = { openAlerts(id) },
                 onAdd = { nav.navigate("group/$id/add") { launchSingleTop = true } },
+                onAddAgent = { nav.navigate("group/$id/agent") { launchSingleTop = true } },
                 onOpenChat = { nav.navigate("chat/$it") { popUpTo("home") } },
             )
         }
         composable("group/{id}/add") { entry ->
             AddPeopleScreen(repository, entry.text("id").orEmpty(), nav::popBackStack)
+        }
+        composable("group/{id}/agent") { entry ->
+            AddAgentScreen(repository, entry.text("id").orEmpty(), nav::popBackStack)
         }
         composable("call/{id}") { entry ->
             demoCall(entry.text("id").orEmpty()) { nav.popBackStack() }
@@ -200,6 +206,16 @@ fun PhupNavigation(
             OpenPersonDialog(username, repository::startChat, onDismiss = { requestedPerson.value = null }) {
                 requestedPerson.value = null
                 nav.navigate("chat/$it") { popUpTo("home") }
+            }
+        }
+    }
+
+    val calendar by requestedCalendar.collectAsStateWithLifecycle()
+    calendar?.takeIf { !repository.demo }?.let { ticket ->
+        key(ticket) {
+            ConnectCalendarDialog(ticket, repository, onDismiss = { requestedCalendar.value = null }) {
+                requestedCalendar.value = null
+                nav.navigate("group/$it") { launchSingleTop = true }
             }
         }
     }
