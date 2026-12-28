@@ -26,6 +26,7 @@ use tokio_tungstenite::{
 use uuid::Uuid;
 
 struct Server {
+    db: PgPool,
     host: String,
     http: reqwest::Client,
     mails: Arc<Mutex<Vec<(String, String)>>>,
@@ -42,7 +43,7 @@ impl Server {
         let mails = Arc::default();
         let pushes = Arc::default();
         let app = App {
-            db,
+            db: db.clone(),
             mailer: Mailer::Memory(Arc::clone(&mails)),
             hub: Hub::default(),
             pusher: Pusher::Memory(Arc::clone(&pushes)),
@@ -62,6 +63,7 @@ impl Server {
             trust_proxy: false,
             admins: ["chefe@exemplo.com".to_owned()].into(),
             panel: Arc::default(),
+            site: Arc::default(),
             started: std::time::Instant::now(),
         };
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -70,6 +72,7 @@ impl Server {
         tokio::spawn(async move { axum::serve(listener, service).await.unwrap() });
         let http = reqwest::Client::builder().no_proxy().build().unwrap();
         Self {
+            db,
             host,
             http,
             mails,
@@ -2379,4 +2382,209 @@ async fn documento_confirma_a_idade_uma_vez(db: PgPool) {
         .await
         .unwrap();
     assert_eq!(age::delete_expired(&db).await.unwrap(), 5);
+}
+
+/// Uma página do Phup no navegador.
+async fn page(server: &Server, first: Value) -> Socket {
+    let mut socket = Socket(
+        connect_async(format!("ws://{}/v1/browser", server.host))
+            .await
+            .unwrap()
+            .0,
+    );
+    socket.say(first).await;
+    socket
+}
+
+impl Socket {
+    async fn say(&mut self, message: Value) {
+        self.0
+            .send(Frame::Text(message.to_string().into()))
+            .await
+            .unwrap();
+    }
+}
+
+const PAGE_TOKEN: &str = "0123456789abcdef0123456789abcdef";
+
+/// Mostra o código, o celular lê, e a página fica ligada.
+async fn linked(server: &Server, person: &Person) -> (Uuid, Socket) {
+    let id = Uuid::new_v4();
+    let mut browser = page(
+        server,
+        json!({ "type": "wait", "id": id, "token": PAGE_TOKEN }),
+    )
+    .await;
+    assert_eq!(browser.next().await.unwrap()["type"], "waiting");
+    let (status, body) = server
+        .call(
+            Method::PUT,
+            &format!("/browsers/{id}"),
+            &person.token,
+            json!({ "payload": "Y2hhdmU=" }),
+        )
+        .await;
+    assert_eq!(status, 204, "{body}");
+    assert_eq!(
+        browser.next().await.unwrap(),
+        json!({ "type": "linked", "payload": "Y2hhdmU=" })
+    );
+    (id, browser)
+}
+
+#[sqlx::test]
+async fn navegador_e_celular_conversam(db: PgPool) {
+    let server = Server::start(db).await;
+    let ana = server.person("ana").await;
+    let beto = server.person("beto").await;
+    let mut phone = server.socket(&ana).await;
+    let mut other = server.socket(&beto).await;
+    let (id, mut browser) = linked(&server, &ana).await;
+    assert_eq!(
+        browser.next().await.unwrap(),
+        json!({ "type": "phone", "online": true })
+    );
+    assert_eq!(
+        phone.next().await.unwrap(),
+        json!({ "type": "browser", "id": id, "online": true })
+    );
+
+    browser
+        .say(json!({ "type": "data", "payload": "b2k=" }))
+        .await;
+    assert_eq!(
+        phone.next().await.unwrap(),
+        json!({ "type": "browser_data", "id": id, "payload": "b2k=" })
+    );
+    // Só o celular dono da ligação fala com a página.
+    other
+        .say(json!({ "type": "browser", "id": id, "payload": "bWFs" }))
+        .await;
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    phone
+        .say(json!({ "type": "browser", "id": id, "payload": "b2xh" }))
+        .await;
+    assert_eq!(
+        browser.next().await.unwrap(),
+        json!({ "type": "data", "payload": "b2xh" })
+    );
+    assert_eq!(server.get("/browsers", &beto.token).await, json!([]));
+    let list = server.get("/browsers", &ana.token).await;
+    assert_eq!(list[0]["id"], json!(id));
+    assert_eq!(list[0]["online"], true);
+
+    // Outra pessoa não a desliga.
+    let path = format!("/browsers/{id}");
+    server
+        .call(Method::DELETE, &path, &beto.token, json!({}))
+        .await;
+    assert_eq!(server.get("/browsers", &ana.token).await[0]["online"], true);
+    server
+        .call(Method::DELETE, &path, &ana.token, json!({}))
+        .await;
+    assert_eq!(browser.next().await.unwrap()["type"], "unlinked");
+    assert!(browser.next().await.is_none());
+    let resume = json!({ "type": "resume", "id": id, "token": PAGE_TOKEN });
+    let mut again = page(&server, resume).await;
+    assert_eq!(again.next().await.unwrap()["type"], "unlinked");
+}
+
+#[sqlx::test]
+async fn navegador_volta_e_chama_o_celular(db: PgPool) {
+    let server = Server::start(db).await;
+    let ana = server.person("ana").await;
+    server
+        .call(
+            Method::PUT,
+            "/push",
+            &ana.token,
+            json!({ "token": "fcm-ana" }),
+        )
+        .await;
+    let (id, mut browser) = linked(&server, &ana).await;
+    assert_eq!(
+        browser.next().await.unwrap(),
+        json!({ "type": "phone", "online": false })
+    );
+    // Repetir logo em seguida não chama de novo.
+    browser.say(json!({ "type": "call" })).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(*server.pushes.lock().unwrap(), ["navegador:fcm-ana"]);
+
+    // Um token errado não abre a página de ninguém.
+    let wrong = json!({ "type": "resume", "id": id, "token": "x".repeat(32) });
+    let mut stranger = page(&server, wrong).await;
+    assert_eq!(stranger.next().await.unwrap()["type"], "unlinked");
+
+    // A aba nova toma o lugar da antiga.
+    let resume = json!({ "type": "resume", "id": id, "token": PAGE_TOKEN });
+    let mut second = page(&server, resume.clone()).await;
+    assert_eq!(second.next().await.unwrap()["type"], "phone");
+    assert!(browser.next().await.is_none());
+
+    let mut phone = server.socket(&ana).await;
+    assert_eq!(
+        second.next().await.unwrap(),
+        json!({ "type": "phone", "online": true })
+    );
+    assert_eq!(phone.next().await.unwrap()["type"], "browser");
+    drop(phone);
+    assert_eq!(second.next().await.unwrap()["online"], false);
+
+    // Entrar em outro aparelho desliga os navegadores do anterior.
+    let code = {
+        sqlx::query("DELETE FROM login_requests")
+            .execute(&server.db)
+            .await
+            .unwrap();
+        server.code_for("ana@exemplo.com").await
+    };
+    let login = json!({ "email": "ana@exemplo.com", "code": code });
+    let (status, _) = server.post("/auth/verify", "", login).await;
+    assert_eq!(status, 200);
+    assert_eq!(second.next().await.unwrap()["type"], "unlinked");
+    let mut third = page(&server, resume).await;
+    assert_eq!(third.next().await.unwrap()["type"], "unlinked");
+}
+
+#[sqlx::test]
+async fn navegador_no_iphone_nao_mostra_aviso_e_ha_limite(db: PgPool) {
+    let server = Server::start(db).await;
+    let ana = server.person("ana").await;
+    let address = json!({ "token": "abcdef", "service": "apns" });
+    server.call(Method::PUT, "/push", &ana.token, address).await;
+    let mut open = Vec::new();
+    for _ in 0..4 {
+        open.push(linked(&server, &ana).await);
+    }
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(server.pushes.lock().unwrap().is_empty());
+
+    let id = Uuid::new_v4();
+    let mut fifth = page(
+        &server,
+        json!({ "type": "wait", "id": id, "token": PAGE_TOKEN }),
+    )
+    .await;
+    assert_eq!(fifth.next().await.unwrap()["type"], "waiting");
+    let body = json!({ "payload": "Y2hhdmU=" });
+    let path = format!("/browsers/{id}");
+    let (status, reply) = server
+        .call(Method::PUT, &path, &ana.token, body.clone())
+        .await;
+    assert_eq!(
+        (status.as_u16(), &reply["code"]),
+        (409, &json!("browsers_full"))
+    );
+
+    // Sair pela página libera a vaga.
+    open[0].1.say(json!({ "type": "unlink" })).await;
+    while open[0].1.next().await.is_some() {}
+    let (status, reply) = server
+        .call(Method::PUT, &path, &ana.token, body.clone())
+        .await;
+    assert_eq!(status, 204, "{reply}");
+    // O mesmo código não serve duas vezes.
+    let (status, _) = server.call(Method::PUT, &path, &ana.token, body).await;
+    assert_eq!(status, 404);
 }

@@ -26,6 +26,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import br.com.kobbo.phup.data.Profile
+import br.com.kobbo.phup.data.browserCodeIn
 
 /** A câmera procurando um QR code. Cuida da permissão e entrega cada leitura, repetida enquanto o código estiver à vista. */
 @Composable
@@ -90,6 +91,7 @@ fun ScanScreen(startChat: suspend (String) -> String, onBack: () -> Unit, onStar
                 when {
                     request.busy -> "Abrindo a conversa..."
                     request.error != null -> request.error.orEmpty()
+                    last?.let(::browserCodeIn) != null -> "Este código liga um navegador à sua conta. Para usá-lo, vá em Você > Phup no navegador."
                     foreign -> "Este código não é do Phup. Peça o que aparece em Você > Meu QR code."
                     else -> "Aponte para o código que a outra pessoa vê em Você > Meu QR code."
                 },

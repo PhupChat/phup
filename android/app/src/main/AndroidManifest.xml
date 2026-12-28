@@ -23,6 +23,9 @@
         android:name="android.permission.BLUETOOTH"
         android:maxSdkVersion="30" />
 
+    <!-- Para atender uma página do Phup aberta em um navegador com o app fora da tela. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING" />
+
     <!-- Localização, só quando a pessoa pede. O serviço começa com o app na tela, então não precisa da permissão de segundo plano. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
@@ -115,6 +118,11 @@
         <receiver
             android:name=".location.StopSharingReceiver"
             android:exported="false" />
+
+        <service
+            android:name=".browser.BrowserService"
+            android:exported="false"
+            android:foregroundServiceType="remoteMessaging" />
 
         <service
             android:name=".push.WakeService"

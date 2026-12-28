@@ -142,7 +142,7 @@ class Accounts(
         return AccountState.Ready(
             RemoteChatRepository(
                 account, user, deviceId, store, storage.mediaFolder(user.id), foreground, pushAddresses, own, ::expire, network,
-                guardianship = Guardianship(account), linkPreviews = linkPreviews,
+                guardianship = Guardianship(account), linkPreviews = linkPreviews, browserApi = account,
             ),
         )
     }

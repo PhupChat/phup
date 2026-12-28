@@ -4,6 +4,7 @@ pub mod age;
 pub mod agents;
 pub mod auth;
 pub mod backup;
+pub mod browsers;
 pub mod calls;
 pub mod chats;
 pub mod config;
@@ -57,6 +58,8 @@ pub struct App {
     /// E-mails de quem administra. Vazio, o painel não existe.
     pub admins: Arc<[String]>,
     pub panel: Arc<panel::Panel>,
+    /// As páginas do Phup no navegador.
+    pub site: Arc<panel::Panel>,
     pub started: Instant,
 }
 
@@ -160,6 +163,14 @@ pub fn router(app: App) -> Router {
         )
         .route("/v1/wards/{id}/approvals/{approval}", put(guardian::decide))
         .route("/v1/ws", get(hub::connect))
+        .route("/v1/browsers", get(browsers::list))
+        .route(
+            "/v1/browsers/{id}",
+            put(browsers::link).delete(browsers::unlink),
+        )
+        .route("/v1/browser", get(browsers::connect))
+        .route("/web", get(panel::browser))
+        .route("/web/{*path}", get(panel::browser_file))
         .route("/admin", get(panel::home))
         .route("/admin/{*path}", get(panel::file))
         .nest("/v1/admin", admin::router())

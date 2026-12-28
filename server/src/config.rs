@@ -39,6 +39,8 @@ pub struct Config {
     pub admins: Vec<String>,
     /// Onde estão as páginas do painel, já compiladas.
     pub admin_dir: String,
+    /// Onde estão as páginas do Phup no navegador, já compiladas.
+    pub browser_dir: String,
 }
 
 pub enum MailConfig {
@@ -81,6 +83,7 @@ impl Config {
                 .map(|key| (optional("DIDIT_URL").unwrap_or(didit::URL.into()), key)),
             admins,
             admin_dir: optional("ADMIN_DIR").unwrap_or("/admin".into()),
+            browser_dir: optional("WEB_DIR").unwrap_or("/web".into()),
             database_url: required("DATABASE_URL")?,
             port: std::env::var("PORT")
                 .map_or(Ok(8080), |p| p.parse())

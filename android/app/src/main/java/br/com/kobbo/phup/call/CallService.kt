@@ -76,17 +76,23 @@ class CallHost(private val app: PhupApp, private val center: CallCenter) {
         }
     }
 
-    /** Durante a chamada o app segue conectado, e então o servidor não acorda o aparelho para avisar das mensagens. */
+    /**
+     * Durante a chamada, ou com o Phup aberto em um navegador, o app segue conectado, e então o servidor não
+     * acorda o aparelho para avisar das mensagens.
+     */
     private suspend fun announceOthers() {
-        combine(center.state.map { it != null }.distinctUntilChanged(), app.repository) { busy, repository -> repository.takeIf { busy } }
+        combine(center.state.map { it != null }, app.servingBrowser, app.repository) { calling, serving, repository -> repository.takeIf { calling || serving } }
             .distinctUntilChanged()
             .collectLatest { repository ->
                 if (repository == null) return@collectLatest
                 val known = repository.chats.value.associate { it.contact.id to it.unread }.toMutableMap()
                 repository.chats.collect { chats ->
+                    val watched = repository.browsers?.watching?.value.orEmpty().values
                     for (chat in chats) {
-                        val news = chat.unread > (known[chat.contact.id] ?: 0) && (!app.inForeground || app.onlyCallWindow)
+                        val before = known[chat.contact.id] ?: 0
+                        val news = chat.unread > before && (!app.inForeground || app.onlyCallWindow) && chat.contact.id !in watched
                         if (news && repository.alertSettings.value.allows(chat, System.currentTimeMillis())) Notifier.show(app, chat)
+                        if (before > 0 && chat.unread == 0) Notifier.cancel(app, chat.contact.id) // lida no navegador
                         known[chat.contact.id] = chat.unread
                     }
                 }

@@ -31,6 +31,9 @@ interface ChatRepository {
 
     /** Idade e guardião. `null` na demonstração. */
     val guardianship: Guardianship?
+
+    /** O Phup no navegador. `null` na demonstração. */
+    val browsers: Browsers?
     val me: StateFlow<Profile>
     val chats: StateFlow<List<Chat>>
 

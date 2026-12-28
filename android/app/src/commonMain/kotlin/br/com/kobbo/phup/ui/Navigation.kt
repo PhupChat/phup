@@ -21,6 +21,9 @@ import kotlinx.coroutines.flow.StateFlow
 /** No lugar do id de uma conversa: o aviso leva à tela do guardião. */
 const val GUARDIAN_NOTICE = "guardiao"
 
+/** O mesmo, para a tela dos navegadores ligados. */
+const val BROWSERS_NOTICE = "navegadores"
+
 private fun NavBackStackEntry.text(name: String): String? = arguments?.read { getStringOrNull(name) }
 
 @Composable
@@ -70,6 +73,7 @@ fun PhupNavigation(
                 onPrivacy = { nav.navigate("privacy") { launchSingleTop = true } },
                 onNewGroup = { nav.navigate("group/new") { launchSingleTop = true } },
                 onMyCode = { nav.navigate("code") { launchSingleTop = true } },
+                onBrowsers = { nav.navigate("browsers") { launchSingleTop = true } },
                 onScan = { nav.navigate("scan") { launchSingleTop = true } },
                 onLogout = onLogout,
                 onEditList = { id, chat -> nav.navigate("list/${id ?: "nova"}?chat=${chat ?: "-"}") { launchSingleTop = true } },
@@ -91,6 +95,12 @@ fun PhupNavigation(
         }
         composable("scan") {
             ScanScreen(repository::startChat, nav::popBackStack) { nav.navigate("chat/$it") { popUpTo("home") } }
+        }
+        repository.browsers?.let { browsers ->
+            composable("browsers") {
+                BrowsersScreen(browsers, nav::popBackStack) { nav.navigate("browsers/scan") { launchSingleTop = true } }
+            }
+            composable("browsers/scan") { LinkBrowserScreen(browsers, nav::popBackStack) }
         }
         composable("alerts") { AlertsScreen(repository, nav::popBackStack, openAlerts) }
         composable("alerts/{id}") { entry ->
@@ -226,6 +236,10 @@ fun PhupNavigation(
         requestedChat.value = null
         if (id == GUARDIAN_NOTICE) {
             if (repository.guardianship != null) nav.navigate("guardian") { launchSingleTop = true }
+            return@LaunchedEffect
+        }
+        if (id == BROWSERS_NOTICE) {
+            if (repository.browsers != null) nav.navigate("browsers") { launchSingleTop = true }
             return@LaunchedEffect
         }
         if (repository.chats.value.none { it.contact.id == id }) return@LaunchedEffect
