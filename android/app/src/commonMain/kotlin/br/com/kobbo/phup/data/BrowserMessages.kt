@@ -145,7 +145,7 @@ internal class PageFile(
 internal class PageLink(val url: String, val title: String, val description: String, val picture: Boolean, val aspect: Float)
 
 @Serializable
-internal class PagePlace(val latitude: Double, val longitude: Double, val until: Long, val ended: Boolean)
+internal class PagePlace(val latitude: Double, val longitude: Double, val until: Long, val ended: Boolean, val name: String = "", val address: String = "")
 
 @Serializable
 internal class PageMessage(
@@ -166,6 +166,8 @@ internal class PageMessage(
     val link: PageLink? = null,
     val place: PagePlace? = null,
     val phones: List<String> = emptyList(),
+    val styles: List<StoredStyle> = emptyList(),
+    val suggestions: List<String> = emptyList(),
 )
 
 @Serializable
@@ -250,8 +252,10 @@ internal fun Message.toPage(): PageMessage {
         forwardable = canForward,
         file = file,
         link = (content as? Content.Text)?.link?.let { PageLink(it.url, it.title, it.description, it.picture != null, aspectOf(it.width, it.height)) },
-        place = (content as? Content.Location)?.let { PagePlace(it.place.latitude, it.place.longitude, it.until, it.ended) },
+        place = (content as? Content.Location)?.let { PagePlace(it.place.latitude, it.place.longitude, it.until, it.ended, it.name, it.address) },
         phones = (content as? Content.Person)?.contact?.phones.orEmpty(),
+        styles = (content as? Content.Text)?.styles.orEmpty(),
+        suggestions = suggestions,
     )
 }
 

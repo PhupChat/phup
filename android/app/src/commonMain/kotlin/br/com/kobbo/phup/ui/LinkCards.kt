@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -45,20 +46,26 @@ import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.kobbo.phup.data.Chat
+import br.com.kobbo.phup.data.Content
 import br.com.kobbo.phup.data.LinkPreview
 import br.com.kobbo.phup.data.LinkPreviews
 import br.com.kobbo.phup.data.SearchQuery
 import br.com.kobbo.phup.data.SharedLink
+import br.com.kobbo.phup.data.StoredStyle
+import br.com.kobbo.phup.data.blocksOf
 import br.com.kobbo.phup.data.findLinks
 import br.com.kobbo.phup.data.sharedLinks
 import br.com.kobbo.phup.data.siteOf
@@ -86,18 +93,58 @@ fun rememberOpenLink(): (String) -> Unit {
     }
 }
 
+/** O texto de uma mensagem com os destaques e as listas dela. */
+@Composable
+fun StyledText(content: Content.Text, mine: Boolean, onOptions: (() -> Unit)?, query: SearchQuery? = null) {
+    val blocks = remember(content.text, content.styles) { blocksOf(content.text, content.styles) }
+    if (content.styles.isEmpty() || blocks.isEmpty()) {
+        MessageText(content.text, mine, onOptions, query = query)
+        return
+    }
+    Column {
+        blocks.forEachIndexed { index, block ->
+            val space = if (index == 0) 0.dp else if (block.apart) 10.dp else if (block.marker != null) 4.dp else 2.dp
+            if (block.marker == null) {
+                MessageText(block.text, mine, onOptions, Modifier.padding(top = space), query, block.styles)
+            } else {
+                Row(Modifier.padding(top = space), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        block.marker,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (mine) PhupColors.MineAccent else PhupColors.Accent,
+                        // Os números de uma lista ficam alinhados pela direita.
+                        textAlign = TextAlign.End,
+                        modifier = Modifier.widthIn(min = if (block.marker == "•") 10.dp else 20.dp),
+                    )
+                    MessageText(block.text, mine, onOptions, Modifier.weight(1f, fill = false), query, block.styles)
+                }
+            }
+        }
+    }
+}
+
 /** O texto de uma mensagem, com os endereços abrindo ao toque. */
 @Composable
-fun MessageText(text: String, mine: Boolean, onOptions: (() -> Unit)?, modifier: Modifier = Modifier, /** O que destacar. */ query: SearchQuery? = null) {
+fun MessageText(
+    text: String,
+    mine: Boolean,
+    onOptions: (() -> Unit)?,
+    modifier: Modifier = Modifier,
+    /** O que destacar. */
+    query: SearchQuery? = null,
+    styles: List<StoredStyle> = emptyList(),
+) {
     val links = remember(text) { findLinks(text) }
     val style = MaterialTheme.typography.bodyLarge
     val color = if (mine) PhupColors.OnMine else PhupColors.Ink
     val foundStyle = FoundStyle
     val found = remember(text, query) { query?.highlights(text).orEmpty() }
     if (links.isEmpty()) {
-        val shown = remember(text, found, foundStyle) {
+        val shown = remember(text, styles, found, foundStyle) {
             buildAnnotatedString {
                 append(text)
+                addStyles(styles)
                 for (part in found) addStyle(foundStyle, part.first, part.last + 1)
             }
         }
@@ -109,9 +156,10 @@ fun MessageText(text: String, mine: Boolean, onOptions: (() -> Unit)?, modifier:
     val haptics = LocalHapticFeedback.current
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
     val accent = if (mine) PhupColors.MineAccent else PhupColors.Accent
-    val shown = remember(text, accent, found, foundStyle) {
+    val shown = remember(text, styles, accent, found, foundStyle) {
         buildAnnotatedString {
             append(text)
+            addStyles(styles)
             for (link in links) addStyle(SpanStyle(color = accent, textDecoration = TextDecoration.Underline), link.start, link.end)
             for (part in found) addStyle(foundStyle, part.first, part.last + 1)
         }
@@ -142,6 +190,17 @@ fun MessageText(text: String, mine: Boolean, onOptions: (() -> Unit)?, modifier:
                 ) { at -> layout?.letterAt(at)?.let { letter -> links.find { letter in it.start until it.end } }?.let { open(it.url) } }
             },
     )
+}
+
+private fun AnnotatedString.Builder.addStyles(styles: List<StoredStyle>) {
+    for (part in styles) {
+        val style = when (part.look) {
+            StoredStyle.BOLD -> SpanStyle(fontWeight = FontWeight.Bold)
+            StoredStyle.ITALIC -> SpanStyle(fontStyle = FontStyle.Italic)
+            else -> continue
+        }
+        addStyle(style, part.start, part.end)
+    }
 }
 
 /** `null` no espaço vazio depois do fim de uma linha. */

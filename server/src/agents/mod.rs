@@ -12,6 +12,7 @@ pub mod mind;
 mod photos;
 pub mod rates;
 pub mod state;
+pub mod style;
 pub mod web;
 pub mod worker;
 
@@ -34,7 +35,7 @@ use crate::{
     keys,
 };
 use kinds::{KINDS, Kind};
-use state::{Memory, State};
+use state::{Memory, Reminder, State};
 
 /// Pacotes de chaves que cada agente deixa prontos.
 const PACKAGES: u32 = 10;
@@ -103,6 +104,8 @@ pub struct Status {
     calendar: bool,
     /// De quem são as agendas já ligadas.
     calendars: Vec<Owner>,
+    /// O que ele vai lembrar ao grupo, do mais próximo ao mais distante.
+    reminders: Vec<Reminder>,
 }
 
 pub async fn status(
@@ -112,10 +115,14 @@ pub async fn status(
 ) -> Result<Json<Status>> {
     let mut db = app.db.acquire().await?;
     let user_id = find_agent(&mut db, chat, session.user_id).await?;
-    let kind: String = sqlx::query_scalar("SELECT agent FROM users WHERE id = $1")
-        .bind(user_id)
-        .fetch_one(&mut *db)
-        .await?;
+    let (kind, sealed): (String, Vec<u8>) = sqlx::query_as(
+        "SELECT u.agent, a.state FROM agents a JOIN users u ON u.id = a.user_id WHERE u.id = $1",
+    )
+    .bind(user_id)
+    .fetch_one(&mut *db)
+    .await?;
+    let mut reminders = state::reminders(&app.secret, user_id, &sealed)?;
+    reminders.sort_by_key(|reminder| reminder.at);
     let calendars = sqlx::query_as(
         "SELECT u.id, u.name FROM agent_calendars c JOIN users u ON u.id = c.user_id
          WHERE c.agent_id = $1 ORDER BY c.created_at",
@@ -128,6 +135,7 @@ pub async fn status(
         kind: kinds::find(&kind).ok_or_else(no_agent)?,
         calendar: app.agents.google.is_some(),
         calendars,
+        reminders,
     }))
 }
 

@@ -11,6 +11,7 @@ use serde::{Deserialize, Serialize};
 use sha2::Sha256;
 use uuid::Uuid;
 
+use super::{style::Style, web::Spot};
 use crate::keys::Blob;
 
 const NONCE: usize = 12;
@@ -103,7 +104,15 @@ pub struct Outgoing {
     pub id: Uuid,
     pub at: i64,
     pub text: String,
+    #[serde(default)]
+    pub styles: Vec<Style>,
     pub reply: Option<Said>,
+    /// Respostas prontas, que o app mostra em botões.
+    #[serde(default)]
+    pub suggestions: Vec<String>,
+    /// Um lugar para mostrar no mapa.
+    #[serde(default)]
+    pub spot: Option<Spot>,
 }
 
 /// A conversa nova em que o agente ainda não pensou.
@@ -139,13 +148,16 @@ pub struct Memory {
     pub last_number: u32,
     pub outbox: Vec<Outgoing>,
     pub pending: Option<Pending>,
-    /// O dia dos três contadores abaixo, em Brasília.
+    /// O dia dos contadores abaixo, em Brasília.
     pub day: String,
     /// Pedidos feitos ao modelo no dia.
     pub calls: u32,
     /// Pesquisas feitas no dia.
     #[serde(default)]
     pub searches: u32,
+    /// Buscas de lugares feitas no dia.
+    #[serde(default)]
+    pub lookups: u32,
     /// Vezes em que falou no dia sem ninguém chamar.
     pub volunteered: u32,
     /// Já avisou hoje que chegou ao limite.
@@ -162,6 +174,12 @@ pub struct Memory {
 struct Stored {
     keys: Vec<(Blob, Blob)>,
     memory: Memory,
+}
+
+/// Só os lembretes, sem abrir as chaves.
+pub fn reminders(secret: &str, agent: Uuid, sealed: &[u8]) -> anyhow::Result<Vec<Reminder>> {
+    let stored: Stored = serde_json::from_slice(&unseal(secret, &agent.to_string(), sealed)?)?;
+    Ok(stored.memory.reminders)
 }
 
 /// As chaves e a memória, sempre gravadas juntas.

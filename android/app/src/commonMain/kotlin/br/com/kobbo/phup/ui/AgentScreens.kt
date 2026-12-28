@@ -1,19 +1,26 @@
 package br.com.kobbo.phup.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -39,6 +46,7 @@ import br.com.kobbo.phup.data.ApiException
 import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.Contact
 import br.com.kobbo.phup.data.GroupMember
+import br.com.kobbo.phup.data.ReminderDto
 import br.com.kobbo.phup.data.callName
 import br.com.kobbo.phup.data.mentionStart
 import kotlinx.io.IOException
@@ -154,9 +162,66 @@ fun MentionBar(agent: GroupMember, draft: TextFieldState) {
     }
 }
 
-/** As agendas que o agente lê, com a opção de ligar ou desligar a desta pessoa. */
+/** Respostas prontas à pergunta de um agente. Um toque envia. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun AgentCalendar(repository: ChatRepository, chatId: String, agent: GroupMember, myId: String?) {
+fun SuggestionButtons(suggestions: List<String>, onChoose: (String) -> Unit) {
+    FlowRow(
+        Modifier.fillMaxWidth().padding(top = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        suggestions.forEach { text ->
+            Box(
+                Modifier
+                    .clip(CircleShape)
+                    .background(Color.White)
+                    .border(1.5.dp, PhupColors.Accent, CircleShape)
+                    .clickable(role = Role.Button, onClickLabel = "Enviar") { onChoose(text) }
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                contentAlignment = Alignment.Center,
+            ) { Text(text, style = MaterialTheme.typography.titleSmall, color = PhupColors.Accent) }
+        }
+    }
+}
+
+/** O que o agente vai lembrar ao grupo. */
+@Composable
+private fun AgentReminders(reminders: List<ReminderDto>, agent: GroupMember) {
+    var all by rememberSaveable { mutableStateOf(false) }
+    Column {
+        SectionTitle("Lembretes")
+        Column(Modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp)) {
+            (if (all) reminders else reminders.take(FIRST_REMINDERS)).forEach { reminder ->
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(14.dp),
+                ) {
+                    Icon(PhupIcons.Bell, contentDescription = null, tint = PhupColors.Accent, modifier = Modifier.padding(top = 2.dp).size(20.dp))
+                    Column {
+                        Text(reminder.text, style = MaterialTheme.typography.titleMedium)
+                        Text(scheduleLabel(reminder.at), style = MaterialTheme.typography.bodyMedium, color = PhupColors.Muted)
+                    }
+                }
+            }
+            if (!all && reminders.size > FIRST_REMINDERS) ActionRow(PhupIcons.Down, "Ver todos (${reminders.size})") { all = true }
+            Text(
+                if (reminders.isEmpty()) "Nenhum marcado. Na conversa, peça a ${agent.callName} para lembrar o grupo de algo."
+                else "${agent.callName} avisa no grupo na hora marcada. Para mudar ou cancelar, é só pedir na conversa.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = PhupColors.Muted,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
+    }
+}
+
+private const val FIRST_REMINDERS = 5
+
+/** Os lembretes do agente e as agendas que ele lê, com a opção de ligar ou desligar a desta pessoa. */
+@Composable
+fun AgentDetails(repository: ChatRepository, chatId: String, agent: GroupMember, myId: String?) {
     val request = rememberRequest()
     val browser = LocalUriHandler.current
     var status by remember(agent.id) { mutableStateOf<AgentStatusDto?>(null) }
@@ -169,6 +234,7 @@ fun AgentCalendar(repository: ChatRepository, chatId: String, agent: GroupMember
     val current = status
     if (current == null && request.error == null) return
     val calendars = current?.calendars.orEmpty()
+    if (current != null) AgentReminders(current.reminders, agent)
     Column {
         SectionTitle("Google Agenda")
         Column(Modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp)) {

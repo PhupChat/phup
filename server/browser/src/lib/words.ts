@@ -1,3 +1,5 @@
+import type { Style } from "@/lib/protocol"
+
 const time = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit" })
 const weekday = new Intl.DateTimeFormat("pt-BR", { weekday: "long" })
 const shortDate = new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit" })
@@ -50,6 +52,63 @@ export function spans(text: string): Span[] {
   }
   if (from < text.length) all.push({ text: text.slice(from) })
   return all
+}
+
+export type Block = { marker?: string; text: string; styles: Style[]; apart: boolean }
+
+/** Separa os itens de lista do resto, para cada um ter o recuo dele. O celular já conferiu as posições. */
+export function blocksOf(text: string, styles: Style[]): Block[] {
+  const blocks: Block[] = []
+  const looks = styles.filter((style) => style.look !== "item")
+  let blanks = 0
+  const add = (from: number, to: number, marker?: string) => {
+    const inside = looks
+      .map((style) => ({ look: style.look, start: Math.max(style.start, from) - from, end: Math.min(style.end, to) - from }))
+      .filter((style) => style.start < style.end)
+    blocks.push({ marker, text: text.slice(from, to), styles: inside, apart: blanks > 1 && blocks.length > 0 })
+    blanks = 0
+  }
+  const addParagraph = (from: number, to: number) => {
+    while (from < to && text[from] === "\n") {
+      from++
+      blanks++
+    }
+    let end = to
+    while (end > from && text[end - 1] === "\n") end--
+    if (from === end) return
+    add(from, end)
+    blanks = to - end
+  }
+  let at = 0
+  for (const item of styles.filter((style) => style.look === "item").sort((a, b) => a.start - b.start)) {
+    const space = text.indexOf(" ", item.start)
+    if (item.start < at || space < 0 || space + 1 >= item.end) continue
+    addParagraph(at, item.start)
+    add(space + 1, item.end, text.slice(item.start, space))
+    at = item.end
+  }
+  addParagraph(at, text.length)
+  return blocks
+}
+
+export type Piece = Span & { bold: boolean; italic: boolean }
+
+/** Os trechos de um texto, cortados onde muda o destaque ou começa um endereço. */
+export function pieces(text: string, styles: Style[]): Piece[] {
+  let from = 0
+  return spans(text).flatMap((span) => {
+    const [start, end] = [from, from + span.text.length]
+    from = end
+    const edges = styles.flatMap((style) => [style.start, style.end]).filter((edge) => edge > start && edge < end)
+    const cuts = [...new Set([start, ...edges, end])].sort((a, b) => a - b)
+    const has = (look: string, at: number) => styles.some((style) => style.look === look && style.start <= at && at < style.end)
+    return cuts.slice(1).map((cut, index) => ({
+      text: text.slice(cuts[index], cut),
+      url: span.url,
+      bold: has("bold", cuts[index]),
+      italic: has("italic", cuts[index]),
+    }))
+  })
 }
 
 /** Só emojis, e poucos: aparecem grandes. */

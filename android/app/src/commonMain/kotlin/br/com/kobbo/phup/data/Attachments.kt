@@ -72,6 +72,9 @@ data class StoredPlace(
     val ended: Boolean = false,
     /** Parei, mas o servidor ainda não sabe. */
     val untold: Boolean = false,
+    /** Como se chama um lugar parado, e o endereço dele. */
+    val name: String = "",
+    val address: String = "",
 ) {
     fun isLive(now: Long) = !ended && until > now
 }

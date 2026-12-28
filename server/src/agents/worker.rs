@@ -24,7 +24,8 @@ use super::{
     mind::{self, Mind, Refused, ToolCall},
     photos, rates,
     state::{Memory, Note, Outgoing, Pending, Photo, Reminder, Said, State},
-    web::Web,
+    style::{self, Style},
+    web::{Spot, Web},
 };
 use crate::{
     App, auth::Session, chats, error::Error, files, guardian, hub::Event, keys::Blob, monitor,
@@ -57,6 +58,10 @@ const MAX_REMINDERS: usize = 30;
 const MAX_NOTE: usize = 300;
 const MAX_SPEECH: usize = 2_000;
 const MAX_TOLD: usize = 200;
+const MAX_SUGGESTIONS: usize = 3;
+const MAX_SUGGESTION: usize = 40;
+/// Quantos mapas cabem em uma fala.
+const MAX_SPOTS: usize = 3;
 
 const CALENDAR_EVERY: i64 = 30 * MINUTE;
 /// Compromissos que começam até este prazo fazem o agente pensar.
@@ -247,6 +252,44 @@ struct Spoken<'a> {
     title_at: i64,
     #[serde(skip_serializing_if = "Option::is_none")]
     reply: Option<Quote>,
+    // Versões mais antigas do app ignoram os destaques e as sugestões, e mostram a localização sem o nome.
+    #[serde(skip_serializing_if = "<[Style]>::is_empty")]
+    styles: &'a [Style],
+    #[serde(skip_serializing_if = "<[String]>::is_empty")]
+    suggestions: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    location: Option<Pin<'a>>,
+}
+
+/// Uma localização, como a que as pessoas mandam.
+#[derive(Serialize)]
+struct Pin<'a> {
+    place: Point,
+    name: &'a str,
+    address: &'a str,
+}
+
+#[derive(Serialize)]
+struct Point {
+    latitude: f64,
+    longitude: f64,
+    at: i64,
+}
+
+/// O que o modelo decidiu nesta vez.
+#[derive(Default)]
+struct Turn {
+    speech: Option<Speech>,
+    /// Os lugares que ele encontrou e pode mostrar.
+    spots: Vec<Spot>,
+}
+
+#[derive(Default)]
+struct Speech {
+    text: String,
+    reply: Option<Said>,
+    suggestions: Vec<String>,
+    spots: Vec<Spot>,
 }
 
 impl Heard {
@@ -352,6 +395,7 @@ impl<'a> Agent<'a> {
             memory.day = today;
             memory.calls = 0;
             memory.searches = 0;
+            memory.lookups = 0;
             memory.volunteered = 0;
             memory.warned = false;
         }
@@ -771,7 +815,7 @@ impl<'a> Agent<'a> {
             json!({ "role": "system", "content": self.instructions() }),
             json!({ "role": "user", "content": mind::with_images(&situation, &images) }),
         ];
-        let mut speech = None;
+        let mut turn = Turn::default();
         for _ in 0..MAX_TURNS {
             if self.state.memory.calls >= mind.daily_calls {
                 break;
@@ -807,8 +851,11 @@ impl<'a> Agent<'a> {
                 // sem isso, um "não tenho nada a dizer" iria para o grupo.
                 let text = reply.content.unwrap_or_default();
                 let text = mind::without_reasoning(&text);
-                if called && speech.is_none() && !text.is_empty() {
-                    speech = Some((text.to_owned(), None));
+                if called && turn.speech.is_none() && !text.is_empty() {
+                    turn.speech = Some(Speech {
+                        text: text.to_owned(),
+                        ..Default::default()
+                    });
                 }
                 break;
             }
@@ -817,12 +864,12 @@ impl<'a> Agent<'a> {
                 "role": "assistant", "content": reply.content, "tool_calls": calls,
             }));
             for call in &calls {
-                let result = self.act(call, &mut speech).await;
+                let result = self.act(call, &mut turn).await;
                 messages.push(json!({
                     "role": "tool", "tool_call_id": call.id, "content": result,
                 }));
             }
-            if finished && speech.is_some() {
+            if finished && turn.speech.is_some() {
                 break;
             }
         }
@@ -831,11 +878,18 @@ impl<'a> Agent<'a> {
                 photo.seen = true;
             }
         }
-        if let Some((text, reply)) = speech {
+        if let Some(speech) = turn.speech {
             if !called && !answering {
                 self.memory().volunteered += 1;
             }
-            self.say(text, reply);
+            // Os mapas antes: o texto e os botões de resposta ficam no fim da conversa.
+            for spot in speech.spots {
+                self.show(spot);
+            }
+            self.say(speech.text, speech.reply);
+            if let Some(said) = self.memory().outbox.last_mut() {
+                said.suggestions = speech.suggestions;
+            }
         }
         Ok(())
     }
@@ -889,6 +943,11 @@ impl<'a> Agent<'a> {
         } else {
             "Você não pesquisa na internet."
         };
+        let map = if self.web().is_some() {
+            "\n- Quando a conversa ou a sua fala tratar de um lugar aonde o grupo pode ir, como um restaurante, um hotel, uma praia ou um endereço de encontro, use procurar_lugar e ponha o número dele em mapa ao falar: o grupo vê um mapa, com o caminho. Confira se o nome e a cidade são os certos. Se não achar, não ponha mapa e nunca invente um endereço. Não procure a casa nem o trabalho de ninguém, a não ser que a própria pessoa peça."
+        } else {
+            ""
+        };
         format!(
             "Você é \"{name}\", um agente de inteligência artificial que participa de um grupo de conversa no app Phup. {role}
 
@@ -896,8 +955,10 @@ Como você age:
 - Você lê o grupo inteiro e decide sozinho quando falar. Só fala com a ferramenta falar. Se não chamar falar, ninguém vê nada.
 - Ficar em silêncio é o normal. Sem ter sido chamado, fale só quando trouxer algo concreto e útil que ninguém disse: um conflito de datas, um prazo chegando, uma conta feita, uma pendência esquecida, a resposta de uma pergunta sem resposta. Não comente por comentar, não repita o que já disse e não se meta em brigas ou desabafos.
 - Quando falarem com você, responda sempre.
-- Escreva em português do Brasil, como em um grupo de amigos: curto, direto, sem títulos nem tabelas. No máximo uma pergunta por vez.
-- Quando alguém combinar algo com data ou pedir para lembrar, use lembrar, e conte no grupo que marcou. Guarde com anotar o que será útil depois da conversa sumir. As mensagens somem para você depois de 7 dias.
+- Escreva em português do Brasil, como em um grupo de amigos: curto e direto. No máximo uma pergunta por vez.
+- Quando houver três ou mais itens, como tarefas, opções, contas ou um roteiro, faça uma lista: um item por linha, começando com \"- \", ou com \"1. \" se a ordem importar. Use **negrito** só no que a pessoa precisa achar logo, como uma data, um valor ou um nome. Não use tabelas.
+- Se a sua fala pede uma resposta curta e previsível, ponha em sugestoes duas ou três respostas que as pessoas possam tocar, escritas como se fossem delas: \"Pode marcar\", \"Prefiro sábado\". Sem uma pergunta, não sugira nada.
+- Quando alguém combinar algo com data ou pedir para lembrar, use lembrar, e conte no grupo que marcou. Todos veem os lembretes marcados em Dados do grupo. Guarde com anotar o que será útil depois da conversa sumir. As mensagens somem para você depois de 7 dias.{map}
 - Só afirme o que está na conversa, nas anotações ou no resultado de uma ferramenta. Se não souber, diga. {web} Você não compra, não reserva e não manda mensagens fora do grupo: nunca diga que fez isso.
 - Diga que é uma inteligência artificial se perguntarem. Não finja ser uma pessoa.
 - Pode haver adolescentes no grupo. Nada de conteúdo sexual, violento ou ilegal. Em assuntos de saúde, direito ou dinheiro sério, ajude com o geral e sugira um profissional. Se alguém falar em se machucar, responda com cuidado e indique o CVV, telefone 188.
@@ -1012,6 +1073,10 @@ Conversa recente, da mais antiga para a mais nova:
                         "type": "integer",
                         "description": "O n da mensagem a que você responde, se ajudar a entender",
                     },
+                    "sugestoes": {
+                        "type": "array", "items": { "type": "string" }, "maxItems": MAX_SUGGESTIONS,
+                        "description": "Respostas curtas à sua pergunta, que viram botões. Até 40 letras cada",
+                    },
                 }),
                 &["texto"],
             ),
@@ -1061,6 +1126,19 @@ Conversa recente, da mais antiga para a mais nova:
                 json!({ "busca": text("O que procurar, em poucas palavras e sem dados pessoais") }),
                 &["busca"],
             ));
+            tools.push(mind::tool(
+                "procurar_lugar",
+                "Procura um lugar no mapa pelo nome ou pelo endereço e devolve os encontrados, com um número cada.",
+                json!({
+                    "busca": text("O nome ou o endereço do lugar"),
+                    "cidade": text("A cidade, o estado e o país, como florianopolis santa catarina brasil"),
+                }),
+                &["busca"],
+            ));
+            tools[0]["function"]["parameters"]["properties"]["mapa"] = json!({
+                "type": "array", "items": { "type": "integer" }, "maxItems": MAX_SPOTS,
+                "description": "Os números dos lugares, dados por procurar_lugar, para mostrar no mapa",
+            });
         }
         if self.kind.rates {
             tools.push(mind::tool(
@@ -1074,11 +1152,7 @@ Conversa recente, da mais antiga para a mais nova:
     }
 
     /// Faz o que o modelo pediu e devolve o que contar a ele.
-    async fn act(
-        &mut self,
-        call: &ToolCall,
-        speech: &mut Option<(String, Option<Said>)>,
-    ) -> String {
+    async fn act(&mut self, call: &ToolCall, turn: &mut Turn) -> String {
         #[derive(Default, Deserialize)]
         #[serde(default)]
         struct Input {
@@ -1089,6 +1163,9 @@ Conversa recente, da mais antiga para a mais nova:
             de: String,
             ate: String,
             busca: String,
+            cidade: String,
+            sugestoes: Vec<String>,
+            mapa: Vec<usize>,
         }
         let arguments = call.function.arguments.trim();
         let input: Input = match arguments {
@@ -1102,12 +1179,27 @@ Conversa recente, da mais antiga para a mais nova:
         let now = self.now;
         match call.function.name.as_str() {
             "falar" | "anotar" | "lembrar" if text.is_empty() => "Erro: falta o texto.".into(),
-            "falar" if speech.is_some() => "Erro: você já falou desta vez.".into(),
+            "falar" if turn.speech.is_some() => "Erro: você já falou desta vez.".into(),
+            "falar" if input.mapa.iter().any(|&n| n == 0 || n > turn.spots.len()) => {
+                "Erro: em mapa, use só os números que procurar_lugar devolveu.".into()
+            }
             "falar" => {
                 let quoted = input
                     .responde_a
                     .and_then(|n| self.state.memory.history.get(n));
-                *speech = Some((text.to_owned(), quoted.cloned()));
+                let mut spots: Vec<Spot> = vec![];
+                for n in input.mapa {
+                    let spot = &turn.spots[n - 1];
+                    if spots.len() < MAX_SPOTS && !spots.contains(spot) {
+                        spots.push(spot.clone());
+                    }
+                }
+                turn.speech = Some(Speech {
+                    text: text.to_owned(),
+                    reply: quoted.cloned(),
+                    suggestions: suggestions(&input.sugestoes),
+                    spots,
+                });
                 "Mensagem enviada.".into()
             }
             "anotar" if self.state.memory.notes.len() >= MAX_NOTES => {
@@ -1199,6 +1291,41 @@ Conversa recente, da mais antiga para a mais nova:
                     }
                 }
             }
+            "procurar_lugar" => {
+                let Some(web) = self.web() else {
+                    return "Erro: a busca de lugares não está disponível.".into();
+                };
+                if input.busca.trim().is_empty() {
+                    return "Erro: falta o que procurar.".into();
+                }
+                if self.state.memory.lookups >= web.daily {
+                    return "Erro: as buscas de lugares de hoje acabaram. Fale sem o mapa.".into();
+                }
+                self.memory().lookups += 1;
+                let found = web.spots(&self.app.agents.http, &input.busca, &input.cidade);
+                match self
+                    .app
+                    .monitor
+                    .watch(monitor::Service::Search, found)
+                    .await
+                {
+                    Ok(found) => {
+                        let first = turn.spots.len() + 1;
+                        let lines: Vec<_> = (found.iter().enumerate())
+                            .map(|(n, spot)| {
+                                json!({ "numero": first + n, "nome": spot.name, "endereco": spot.address })
+                                    .to_string()
+                            })
+                            .collect();
+                        turn.spots.extend(found);
+                        or_none(&lines)
+                    }
+                    Err(error) => {
+                        tracing::warn!("a busca de um lugar falhou: {error}");
+                        "Erro: a busca de lugares não funcionou agora. Fale sem o mapa.".into()
+                    }
+                }
+            }
             "indices" => match self
                 .app
                 .monitor
@@ -1222,11 +1349,34 @@ Conversa recente, da mais antiga para a mais nova:
 
     /// Deixa uma fala pronta para sair. Ela é gravada antes, e nunca sai duas vezes.
     fn say(&mut self, text: String, reply: Option<Said>) {
+        let text = shorten(&text, MAX_SPEECH);
+        let (clean, styles) = style::read(&text);
+        // Só marcas, sem nenhuma palavra: melhor mostrá-las do que mandar uma mensagem vazia.
+        let text = if clean.is_empty() { text } else { clean };
         let outgoing = Outgoing {
             id: Uuid::new_v4(),
             at: self.now,
-            text: shorten(&text, MAX_SPEECH),
+            text,
+            styles,
             reply,
+            suggestions: vec![],
+            spot: None,
+        };
+        self.memory().outbox.push(outgoing);
+    }
+
+    /// Deixa pronto um mapa, que sai como uma localização mandada por alguém.
+    fn show(&mut self, spot: Spot) {
+        let outgoing = Outgoing {
+            id: Uuid::new_v4(),
+            at: self.now,
+            text: format!("[mapa] {} {}", spot.name, spot.address)
+                .trim_end()
+                .into(),
+            styles: vec![],
+            reply: None,
+            suggestions: vec![],
+            spot: Some(spot),
         };
         self.memory().outbox.push(outgoing);
     }
@@ -1258,9 +1408,17 @@ Conversa recente, da mais antiga para a mais nova:
     /// Envia uma fala. `false` quando ninguém no grupo está com aparelho agora.
     async fn send(&mut self, outgoing: &Outgoing) -> anyhow::Result<bool> {
         let memory = &self.state.memory;
+        // As versões até a 1.0 mostram só o texto de uma localização.
+        let link = outgoing.spot.as_ref().map(|spot| {
+            let (lat, lon) = (spot.latitude, spot.longitude);
+            format!(
+                "{}: https://www.openstreetmap.org/?mlat={lat}&mlon={lon}#map=16/{lat}/{lon}",
+                spot.name
+            )
+        });
         let plaintext = serde_json::to_vec(&Spoken {
             id: outgoing.id,
-            text: &outgoing.text,
+            text: link.as_deref().unwrap_or(&outgoing.text),
             sent_at: outgoing.at,
             title: Some(memory.title.as_str()).filter(|title| !title.is_empty()),
             title_at: memory.title_at,
@@ -1268,6 +1426,17 @@ Conversa recente, da mais antiga para a mais nova:
                 id: said.id.clone(),
                 author: said.who.to_string(),
                 text: shorten(&said.text, 200),
+            }),
+            styles: &outgoing.styles,
+            suggestions: &outgoing.suggestions,
+            location: outgoing.spot.as_ref().map(|spot| Pin {
+                place: Point {
+                    latitude: spot.latitude,
+                    longitude: spot.longitude,
+                    at: outgoing.at,
+                },
+                name: &spot.name,
+                address: &spot.address,
             }),
         })?;
         for _ in 0..5 {
@@ -1437,6 +1606,19 @@ fn or_none(lines: &[String]) -> String {
     } else {
         lines.join("\n")
     }
+}
+
+/// As respostas prontas que servem de botão.
+fn suggestions(all: &[String]) -> Vec<String> {
+    let mut kept: Vec<String> = vec![];
+    for text in all {
+        let text = style::read(text).0.replace('\n', " ");
+        let fits = !text.is_empty() && text.chars().count() <= MAX_SUGGESTION;
+        if fits && kept.len() < MAX_SUGGESTIONS && !kept.contains(&text) {
+            kept.push(text);
+        }
+    }
+    kept
 }
 
 fn shorten(text: &str, max: usize) -> String {

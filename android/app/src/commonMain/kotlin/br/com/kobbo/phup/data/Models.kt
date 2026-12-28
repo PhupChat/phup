@@ -67,7 +67,7 @@ class ReportDraft(
 )
 
 sealed interface Content {
-    data class Text(val text: String, val link: LinkPreview? = null) : Content
+    data class Text(val text: String, val link: LinkPreview? = null, val styles: List<StoredStyle> = emptyList()) : Content
     data class Notice(val text: String) : Content
     data object Unreadable : Content
 
@@ -96,7 +96,14 @@ sealed interface Content {
     data class Person(val contact: SharedContact) : Content
 
     /** Com [until], ela se atualiza até essa hora, a não ser que a pessoa pare antes. */
-    data class Location(val place: Place, val until: Long = 0, val ended: Boolean = false) : Content {
+    data class Location(
+        val place: Place,
+        val until: Long = 0,
+        val ended: Boolean = false,
+        /** Como se chama um lugar parado, e o endereço dele. */
+        val name: String = "",
+        val address: String = "",
+    ) : Content {
         val shared get() = until > 0
         fun isLive(now: Long) = shared && !ended && until > now
     }
@@ -157,6 +164,8 @@ data class Message(
     val forwarded: Boolean = false,
     /** O texto mudou depois do envio. */
     val edited: Boolean = false,
+    /** Respostas prontas para esta pessoa, enquanto a pergunta está aberta. */
+    val suggestions: List<String> = emptyList(),
 ) {
     /** O que dá para corrigir: o texto ou a legenda de uma foto ou de um vídeo. */
     val editableText
@@ -247,7 +256,7 @@ fun Content.summary(): String = when (this) {
     is Content.Sticker -> "Sticker"
     is Content.Gif -> "GIF"
     is Content.Person -> "Contato: ${contact.name}"
-    is Content.Location -> if (shared) "Localização em tempo real" else "Localização"
+    is Content.Location -> if (shared) "Localização em tempo real" else if (name.isNotEmpty()) "Localização: $name" else "Localização"
     is Content.Call -> "Chamada de ${if (video) "vídeo" else "voz"}" + when (outcome) {
         CallOutcome.Answered -> ", ${formatDuration(durationMs)}"
         CallOutcome.Missed -> if (outgoing) " sem resposta" else " perdida"

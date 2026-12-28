@@ -51,6 +51,7 @@ class BackupMessage(
     val forwarded: Boolean = false,
     val edited: Boolean = false,
     val video: Boolean = false,
+    val styles: List<StoredStyle> = emptyList(),
 ) {
     fun toStored(): StoredMessage? {
         val kind = Kind.entries.find { it.name == kind } ?: return null
@@ -66,6 +67,7 @@ class BackupMessage(
         return StoredMessage(
             key, kind, mine, text, sentAt, serverId, failed || (mine && serverId == null),
             file = file, author = author, reply = reply, reactions = reactions, link = link, forwarded = forwarded, edited = edited,
+            styles = styles,
         )
     }
 }
@@ -80,7 +82,7 @@ fun StoredChat.toBackup() = BackupChat(
             it.key, it.kind.name, it.mine, it.text, it.sentAt, it.serverId, it.failed, it.author,
             it.file?.width ?: 0, it.file?.height ?: 0, it.file?.durationMs ?: 0, it.file?.waveform.orEmpty(),
             it.reply, it.reactions, it.file?.name.orEmpty(), it.file?.size ?: 0,
-            it.link?.copy(picture = false), it.forwarded, it.edited, it.file?.video == true,
+            it.link?.copy(picture = false), it.forwarded, it.edited, it.file?.video == true, it.styles,
         )
     },
 )
