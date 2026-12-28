@@ -6,6 +6,10 @@ use std::{
     time::{Duration, Instant},
 };
 
+use aes_gcm::{
+    Aes256Gcm, KeyInit,
+    aead::{Aead, Payload},
+};
 use axum::{Form, Json, Router, extract::State, routing};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use phup_crypto::{Device, Invitee};
@@ -28,6 +32,8 @@ use uuid::Uuid;
 struct Outside {
     /// Mensagens que o modelo vai devolver, em ordem. Sem nenhuma, ele falha.
     replies: VecDeque<Value>,
+    /// O modelo recusa pedidos com imagens.
+    blind: bool,
     asked: Vec<Value>,
     revoked: usize,
     scope: String,
@@ -49,7 +55,11 @@ async fn outside() -> (String, Shared) {
         "https://www.googleapis.com/auth/calendar.events.readonly".into();
     let chat = async |State(shared): State<Shared>, Json(body): Json<Value>| {
         let mut outside = shared.lock().unwrap();
+        let images = body["messages"][1]["content"].is_array();
         outside.asked.push(body);
+        if images && outside.blind {
+            return Err(StatusCode::BAD_REQUEST);
+        }
         match outside.replies.pop_front() {
             Some(message) => Ok(Json(json!({ "choices": [{ "message": message }] }))),
             None => Err(StatusCode::INTERNAL_SERVER_ERROR),
@@ -285,6 +295,39 @@ impl World {
         id
     }
 
+    /// Sobe um arquivo cifrado como o app faz.
+    async fn upload(&self, who: &Person, chat: Uuid, plain: &[u8]) -> (Uuid, String) {
+        let (id, key) = (Uuid::new_v4(), [7; 32]);
+        let context = id.to_string();
+        let payload = Payload {
+            msg: plain,
+            aad: context.as_bytes(),
+        };
+        let nonce = [9; 12];
+        let cipher = Aes256Gcm::new_from_slice(&key).unwrap();
+        let sealed = cipher.encrypt(&nonce.into(), payload).unwrap();
+        let url = format!("{}/v1/chats/{chat}/files/{id}", self.url);
+        let body = [nonce.as_slice(), &sealed].concat();
+        let sent = self.http.put(url).bearer_auth(&who.token).body(body);
+        assert!(sent.send().await.unwrap().status().is_success());
+        (id, STANDARD.encode(key))
+    }
+
+    /// Manda uma foto com legenda. Devolve o id da mensagem.
+    async fn photo(&self, who: &mut Person, chat: Uuid, plain: &[u8], caption: &str) -> String {
+        let (id, key) = self.upload(who, chat, plain).await;
+        let file = json!({ "type": "photo", "id": id, "key": key });
+        self.say(who, chat, json!({ "text": caption, "file": file }))
+            .await
+    }
+
+    async fn files(&self) -> i64 {
+        sqlx::query_scalar("SELECT count(*) FROM files")
+            .fetch_one(&self.app.db)
+            .await
+            .unwrap()
+    }
+
     async fn text(&self, who: &mut Person, chat: Uuid, text: &str) -> String {
         self.say(who, chat, json!({ "text": text })).await
     }
@@ -356,7 +399,25 @@ impl World {
 
 /// O que foi dito ao modelo em um pedido.
 fn prompt(asked: &Value) -> &str {
-    asked["messages"][1]["content"].as_str().unwrap()
+    let content = &asked["messages"][1]["content"];
+    content
+        .as_str()
+        .or_else(|| content[0]["text"].as_str())
+        .unwrap()
+}
+
+/// As fotos que foram com um pedido.
+fn images(asked: &Value) -> Vec<Vec<u8>> {
+    let content = asked["messages"][1]["content"].as_array();
+    let urls = content
+        .into_iter()
+        .flatten()
+        .filter_map(|part| part["image_url"]["url"].as_str());
+    urls.map(|url| {
+        let data = url.strip_prefix("data:image/jpeg;base64,").unwrap();
+        STANDARD.decode(data).unwrap()
+    })
+    .collect()
 }
 
 #[sqlx::test]
@@ -808,4 +869,158 @@ async fn um_modelo_fora_do_ar_nao_prende_a_conversa(db: PgPool) {
         .unwrap();
     assert_eq!(left, 0);
     assert_eq!(worker::tick(&world.app, world.now).await.unwrap(), 0);
+}
+
+/// O começo de um JPEG, que é por onde o servidor reconhece o formato.
+const JPEG: [u8; 5] = [0xFF, 0xD8, 0xFF, 0xE0, 1];
+
+#[sqlx::test]
+async fn ve_as_fotos_e_solta_as_que_nao_vai_mais_olhar(db: PgPool) {
+    let mut world = World::new(db).await;
+    let (mut ana, beto) = (world.person("ana").await, world.person("beto").await);
+    let chat = world.group(&ana, &["beto"]).await;
+    world.add(&ana, chat, "financas").await;
+    world.pass(10_000).await;
+
+    // Uma foto sozinha já é motivo para pensar, e vai junto uma vez só.
+    let bill = world.photo(&mut ana, chat, &JPEG, "").await;
+    world.will([silence()]);
+    world.pass(30_000).await;
+    let asked = world.asked();
+    assert_eq!(images(&asked[0]), [JPEG]);
+    assert!(prompt(&asked[0]).contains("\"imagem\":1"));
+    world
+        .text(&mut ana, chat, "o jantar de ontem foi ótimo")
+        .await;
+    world.will([silence()]);
+    world.pass(30_000).await;
+    assert!(images(&world.asked()[0]).is_empty());
+
+    // Quem fala com ele pode perguntar da foto depois, mesmo dias depois se responder a ela.
+    world
+        .text(&mut ana, chat, "nico, quanto deu a conta?")
+        .await;
+    world.will([silence()]);
+    world.pass(3_000).await;
+    assert_eq!(images(&world.asked()[0]).len(), 1);
+    world.now += 3 * clock::DAY;
+    world.will([silence(), silence()]);
+    world.pass(1_000).await;
+    world.asked();
+    world.outside.lock().unwrap().replies.clear();
+    world.text(&mut ana, chat, "nico, tudo bem?").await;
+    world.will([silence()]);
+    world.pass(3_000).await;
+    assert!(images(&world.asked()[0]).is_empty());
+    let reply = json!({ "id": bill, "author": ana.id, "text": "[foto]" });
+    world
+        .say(
+            &mut ana,
+            chat,
+            json!({ "text": "@nico e essa?", "reply": reply }),
+        )
+        .await;
+    world.will([silence()]);
+    world.pass(3_000).await;
+    let asked = world.asked();
+    assert_eq!(images(&asked[0]).len(), 1);
+    assert!(prompt(&asked[0]).contains("\"responde_a\":"));
+
+    // A foto espera por ele mesmo depois de todo mundo baixar, e some quando é apagada para todos.
+    let file: Uuid = sqlx::query_scalar("SELECT id FROM files")
+        .fetch_one(&world.app.db)
+        .await
+        .unwrap();
+    let path = format!("/chats/{chat}/files/{file}");
+    world.ok(&beto, Method::DELETE, &path, Value::Null).await;
+    assert_eq!(world.files().await, 1);
+    world
+        .say(&mut ana, chat, json!({ "event": "erase", "target": bill }))
+        .await;
+    world.pass(3_000).await;
+    assert_eq!(world.files().await, 0);
+
+    // O que não é foto, ele solta depois de um tempo. O que passa do limite nem espera por ele.
+    world.upload(&ana, chat, b"planilha").await;
+    let big = vec![0; phup_server::files::MAX_PHOTO];
+    world.upload(&ana, chat, &big).await;
+    let waiting = async || -> i64 {
+        sqlx::query_scalar("SELECT coalesce(sum(cardinality(waiting)), 0) FROM files")
+            .fetch_one(&world.app.db)
+            .await
+            .unwrap()
+    };
+    assert_eq!(waiting().await, 3);
+    sqlx::query("UPDATE files SET created_at = now() - interval '2 hours'")
+        .execute(&world.app.db)
+        .await
+        .unwrap();
+    world.text(&mut ana, chat, "ok").await;
+    worker::tick(&world.app, world.now).await.unwrap();
+    assert_eq!(waiting().await, 2);
+}
+
+#[sqlx::test]
+async fn um_modelo_que_nao_enxerga_responde_sem_a_foto(db: PgPool) {
+    let mut world = World::new(db).await;
+    let mut ana = world.person("ana").await;
+    world.person("beto").await;
+    let chat = world.group(&ana, &["beto"]).await;
+    world.add(&ana, chat, "familia").await;
+    world.pass(10_000).await;
+    world.read(&mut ana, chat).await;
+    world.outside.lock().unwrap().blind = true;
+    world
+        .photo(&mut ana, chat, &JPEG, "@lia o que é isso?")
+        .await;
+    world.will([call(
+        "falar",
+        json!({ "texto": "Não consegui ver a foto." }),
+    )]);
+    world.pass(3_000).await;
+    let asked = world.asked();
+    assert_eq!((asked.len(), images(&asked[1]).len()), (2, 0));
+    assert!(prompt(&asked[1]).contains("As fotos não abriram"));
+    let said = world.read(&mut ana, chat).await;
+    assert_eq!(said[0]["text"], "Não consegui ver a foto.");
+}
+
+#[sqlx::test]
+async fn so_abre_fotos_depois_de_avisar_e_longe_de_adolescentes(db: PgPool) {
+    let mut world = World::new(db).await;
+    let (mut ana, beto) = (world.person("ana").await, world.person("beto").await);
+    let leo = world.person("leo").await;
+    let chat = world.group(&ana, &["beto", "leo"]).await;
+    let protect =
+        "UPDATE users SET birth_date = current_date - interval '14 years', guardian_id = $2
+         WHERE id = $1";
+    let protect = sqlx::query(protect).bind(leo.id).bind(beto.id);
+    protect.execute(&world.app.db).await.unwrap();
+    let admin = format!("/groups/{chat}/members/{}/admin", beto.id);
+    world.ok(&ana, Method::PUT, &admin, Value::Null).await;
+    world.add(&beto, chat, "familia").await;
+    world.pass(10_000).await;
+    let intro = world.read(&mut ana, chat).await;
+    assert!(
+        intro[0]["text"]
+            .as_str()
+            .unwrap()
+            .contains("Não abro fotos")
+    );
+    world.photo(&mut ana, chat, &JPEG, "@lia olha").await;
+    world.will([silence()]);
+    world.pass(3_000).await;
+    assert!(images(&world.asked()[0]).is_empty());
+
+    // Sem o adolescente, ele avisa o grupo antes. As fotos de antes do aviso continuam fechadas.
+    let member = format!("/groups/{chat}/members/{}", leo.id);
+    world.ok(&ana, Method::DELETE, &member, Value::Null).await;
+    world.pass(3_000).await;
+    let news = world.read(&mut ana, chat).await;
+    let news = news.last().unwrap()["text"].as_str().unwrap();
+    assert!(news.contains("ver as fotos"));
+    world.photo(&mut ana, chat, &JPEG, "@lia e agora?").await;
+    world.will([silence()]);
+    world.pass(3_000).await;
+    assert_eq!(images(&world.asked()[0]).len(), 1);
 }

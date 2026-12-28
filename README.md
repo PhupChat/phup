@@ -83,21 +83,22 @@ DIDIT_API_KEY=... cargo run --example documento -- selfie.jpg frente.jpg verso.j
 
 Quem administra um grupo pode colocar nele um agente de IA, ao criar o grupo ou depois. Há cinco prontos: Lia (família), Nico (finanças), Malu (viagens), Gui (festas e encontros) e Nina (estudos). Para chamar um deles, escreva @ e o nome. O texto de cada um está em `server/src/agents/kinds.rs`. Cada grupo tem no máximo um, para dois agentes não conversarem entre si.
 
-**A conversa de um grupo com agente não é só das pessoas dele.** O agente é um participante a mais, com chaves próprias, mas essas chaves ficam no servidor. Ele lê tudo o que é escrito depois que entra, e a parte recente da conversa vai para a Vultr, que roda o modelo. O app conta isso antes de colocar o agente, no aviso da conversa e nos dados do grupo, e o próprio agente se apresenta. Tirá-lo encerra a leitura. Os outros grupos e as conversas a dois não mudam em nada.
+**A conversa de um grupo com agente não é só das pessoas dele.** O agente é um participante a mais, com chaves próprias, mas essas chaves ficam no servidor. Ele lê tudo o que é escrito e pode ver as fotos mandadas depois que entra, e a parte recente da conversa vai para a Vultr, que roda o modelo. O app conta isso antes de colocar o agente, no aviso da conversa e nos dados do grupo, e o próprio agente se apresenta. Tirá-lo encerra a leitura. Os outros grupos e as conversas a dois não mudam em nada.
 
 - **Iniciativa.** Ele espera uma pausa na conversa e decide se tem algo útil a dizer; o normal é ficar em silêncio. Também olha o grupo às 8h, avisa de compromissos das agendas ligadas e manda os lembretes que marcou. Fora das 7h às 22h, não puxa assunto. As horas são de Brasília.
 - **Limites.** Fala no máximo 6 vezes por dia sem ser chamado e faz até `AGENT_DAILY_CALLS` pedidos ao modelo por dia em cada grupo (60 se vazio).
 - **Memória.** Até 80 mensagens dos últimos 7 dias, anotações e lembretes, cifrados no banco com uma chave tirada do `PHUP_SECRET`. Trocar o `PHUP_SECRET` faz os agentes pararem: remova-os e coloque de novo.
-- **O que ele não faz.** Não abre fotos, áudios nem arquivos, não vê a localização, não navega na internet, não ouve chamadas e não conversa a dois.
-- **Adolescentes.** Em um grupo com alguém sob guarda, só o guardião pode colocar o agente. Contas com guardião não ligam a agenda.
+- **Fotos.** As novas vão com a conversa para o modelo, até 3 por pedido. Quando alguém fala com ele, vão também as dos últimos 2 dias e aquelas a que a pessoa respondeu. O servidor guarda a foto cifrada enquanto a mensagem estiver na memória dele. Um agente que entrou quando ainda não via fotos avisa o grupo antes de abrir a primeira. Se o modelo recusar as fotos, ele responde sem elas e diz que não abriram.
+- **O que ele não faz.** Não abre vídeos, áudios nem arquivos, não vê a localização, não navega na internet, não ouve chamadas e não conversa a dois.
+- **Adolescentes.** Em um grupo com alguém sob guarda, só o guardião pode colocar o agente, e ele não abre fotos. Contas com guardião não ligam a agenda.
 
-Para ligar, crie a chave em Vultr > Serverless Inference e escolha um modelo que use ferramentas:
+Para ligar, crie a chave em Vultr > Serverless Inference e escolha um modelo que use ferramentas e, para as fotos, que enxergue:
 
 ```sh
 cd server
 export VULTR_INFERENCE_KEY=...
 cargo run --example agente              # lista os modelos
-cargo run --example agente -- <modelo>  # diz se ele serve
+cargo run --example agente -- <modelo>  # diz se ele serve e se vê fotos
 ```
 
 Depois, preencha `VULTR_INFERENCE_KEY` e `AGENT_MODEL`. Sem as duas, o app não mostra os agentes, e os que já existem ficam calados. Só `server/src/agents/mind.rs` conhece o serviço: qualquer um com a API no formato da OpenAI serve, com `AGENT_URL`.

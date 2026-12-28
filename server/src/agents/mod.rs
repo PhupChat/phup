@@ -9,6 +9,7 @@ pub mod calendar;
 pub mod clock;
 pub mod kinds;
 pub mod mind;
+mod photos;
 pub mod rates;
 pub mod state;
 pub mod worker;

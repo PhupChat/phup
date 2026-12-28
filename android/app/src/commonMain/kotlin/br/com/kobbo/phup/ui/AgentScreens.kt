@@ -49,8 +49,8 @@ private val Ticket = Regex("phup://agenda/([0-9a-f]{64})/?")
 fun calendarTicketIn(address: String): String? = Ticket.matchEntire(address.trim())?.groupValues?.get(1)
 
 /** O que a pessoa precisa saber antes de colocar um agente. */
-const val AGENT_NOTICE = "O agente lê tudo o que for escrito no grupo depois que ele entrar, mesmo quando ninguém o chama. " +
-    "Para isso, as mensagens passam pelo servidor do Phup e pela Vultr, empresa que roda a IA. Conte ao grupo. " +
+const val AGENT_NOTICE = "O agente lê tudo o que for escrito e pode ver as fotos do grupo depois que ele entrar, mesmo quando ninguém o chama. " +
+    "Para isso, as mensagens e as fotos passam pelo servidor do Phup e pela Vultr, empresa que roda a IA. Conte ao grupo. " +
     "Quem administra pode tirá-lo quando quiser."
 
 /** Os agentes prontos. Vazio enquanto não chegam, ou se o servidor não os oferece. */
@@ -228,7 +228,7 @@ fun AgentSheet(repository: ChatRepository, chatId: String, agent: GroupMember, c
                 status?.let { Text(it.description, style = MaterialTheme.typography.bodyMedium) }
                 Text(
                     "Para chamar, escreva @${agent.callName} no grupo. É uma inteligência artificial e pode errar. " +
-                        "Lê o que é escrito no grupo, mas não abre fotos, áudios nem arquivos.",
+                        "Lê o que é escrito e pode ver as fotos do grupo, mas não abre áudios, vídeos nem arquivos.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = PhupColors.Muted,
                 )

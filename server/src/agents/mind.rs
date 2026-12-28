@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use anyhow::{Context, bail};
+use reqwest::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -56,6 +57,25 @@ struct Choice {
     message: Reply,
 }
 
+/// O modelo recusou o pedido ou falhou. A resposta pode repetir a conversa, que não pode ir para o log.
+#[derive(Debug)]
+pub struct Refused(pub StatusCode);
+
+impl std::fmt::Display for Refused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "o modelo respondeu {}", self.0)
+    }
+}
+
+impl std::error::Error for Refused {}
+
+impl Refused {
+    /// Chave errada, sem crédito ou pedidos demais: tirar as fotos do pedido não ajudaria.
+    pub fn is_about_account(&self) -> bool {
+        matches!(self.0.as_u16(), 401 | 402 | 403 | 429)
+    }
+}
+
 impl Mind {
     pub fn new(url: String, key: String, model: String, daily_calls: u32) -> anyhow::Result<Self> {
         Ok(Self {
@@ -85,8 +105,7 @@ impl Mind {
             .await?;
         let status = response.status();
         if !status.is_success() {
-            // A resposta de erro pode repetir a conversa, que não pode ir para o log.
-            bail!("o modelo respondeu {status}");
+            bail!(Refused(status));
         }
         let answer: Answer = response.json().await?;
         let choice = answer.choices.into_iter().next();
@@ -113,6 +132,19 @@ impl Mind {
         let models: Models = response.json().await?;
         Ok(models.data.into_iter().map(|model| model.id).collect())
     }
+}
+
+/// Um texto seguido de imagens, no formato da OpenAI. Cada imagem é um endereço `data:`.
+pub fn with_images(text: &str, images: &[String]) -> Value {
+    if images.is_empty() {
+        return json!(text);
+    }
+    let images = images
+        .iter()
+        .map(|url| json!({ "type": "image_url", "image_url": { "url": url } }));
+    std::iter::once(json!({ "type": "text", "text": text }))
+        .chain(images)
+        .collect()
 }
 
 /// Alguns modelos escrevem o raciocínio junto com a resposta.

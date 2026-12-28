@@ -15,6 +15,9 @@ use crate::{
 };
 
 pub const MAX_FILE: usize = 10 * 1024 * 1024;
+/// O maior arquivo que um agente de IA espera para abrir. As fotos do app são bem menores, e as partes de um
+/// arquivo grande passam disso.
+pub const MAX_PHOTO: usize = 2 * 1024 * 1024;
 /// Quanto uma pessoa pode ter esperando para ser baixado.
 /// Cabem alguns dos maiores, de 100 MB, que o app manda em partes.
 const MAX_WAITING: i64 = 500 * 1024 * 1024;
@@ -30,12 +33,14 @@ pub async fn upload(
         return Err(Error::invalid("file_empty", "Arquivo vazio."));
     }
     let mut waiting_for = others(&app.db, chat, session.user_id).await?;
-    // Os agentes de IA não abrem arquivos.
+    // Os agentes de IA só abrem fotos.
     let agents: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM agents WHERE chat_id = $1")
         .bind(chat)
         .fetch_all(&app.db)
         .await?;
-    waiting_for.retain(|user| !agents.contains(user));
+    if data.len() > MAX_PHOTO {
+        waiting_for.retain(|user| !agents.contains(user));
+    }
     if waiting_for.is_empty() && !agents.is_empty() {
         return Ok(StatusCode::NO_CONTENT); // ninguém mais viria buscar
     }
@@ -111,7 +116,7 @@ pub async fn delete(
 ) -> Result<StatusCode> {
     others(&app.db, chat, session.user_id).await?;
     let mut tx = app.db.begin().await?;
-    forget(&mut tx, chat, session.user_id, Some(file)).await?;
+    forget(&mut tx, chat, session.user_id, Some(&[file])).await?;
     tx.commit().await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -126,10 +131,40 @@ pub async fn forget_member(db: &mut PgConnection, chat: Uuid, user: Uuid) -> Res
     forget(db, chat, user, None).await
 }
 
-async fn forget(db: &mut PgConnection, chat: Uuid, user: Uuid, only: Option<Uuid>) -> Result<()> {
+/// O agente de IA solta o que não vai mais olhar: tudo, menos `kept` e o que acabou de subir, cuja mensagem
+/// ainda pode estar a caminho. O que está em `erased` sai na hora.
+pub async fn release(
+    db: &mut PgConnection,
+    chat: Uuid,
+    agent: Uuid,
+    kept: &[Uuid],
+    erased: &[Uuid],
+) -> Result<()> {
+    let done: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM files WHERE chat_id = $1 AND $2 = ANY(waiting) AND (id = ANY($4)
+             OR id <> ALL($3) AND created_at < now() - interval '1 hour')",
+    )
+    .bind(chat)
+    .bind(agent)
+    .bind(kept)
+    .bind(erased)
+    .fetch_all(&mut *db)
+    .await?;
+    if done.is_empty() {
+        return Ok(());
+    }
+    forget(db, chat, agent, Some(&done)).await
+}
+
+async fn forget(
+    db: &mut PgConnection,
+    chat: Uuid,
+    user: Uuid,
+    only: Option<&[Uuid]>,
+) -> Result<()> {
     let done = sqlx::query_scalar::<_, Option<Uuid>>(
         "UPDATE files SET waiting = array_remove(waiting, $2)
-         WHERE chat_id = $1 AND $2 = ANY(waiting) AND ($3::uuid IS NULL OR id = $3)
+         WHERE chat_id = $1 AND $2 = ANY(waiting) AND ($3::uuid[] IS NULL OR id = ANY($3))
          RETURNING CASE WHEN waiting = '{}' THEN id END",
     )
     .bind(chat)
