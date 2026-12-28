@@ -1,6 +1,7 @@
 package br.com.kobbo.phup.push
 
 import br.com.kobbo.phup.PhupApp
+import br.com.kobbo.phup.browser.BrowserHost
 import br.com.kobbo.phup.data.AccountState
 import br.com.kobbo.phup.data.PushAddress
 import com.google.firebase.messaging.FirebaseMessagingService
@@ -24,6 +25,8 @@ class WakeService : FirebaseMessagingService() {
         val app = application as PhupApp
         if (app.inForeground) return
         val account = app.accounts?.state?.value as? AccountState.Ready ?: return
+        // Uma página no navegador precisa deste aparelho. Não chegou nada, então não há o que avisar.
+        if (message.data["type"] == "browser") return BrowserHost.serve(app)
         val chats = runBlocking {
             withTimeoutOrNull(15_000) {
                 try {

@@ -138,14 +138,15 @@ impl Fcm {
         Ok(access.access_token)
     }
 
-    async fn wake(&self, token: &str) -> anyhow::Result<Outcome> {
+    /// `kind` diz por quê: `wake` busca mensagens, e `browser` atende um navegador.
+    async fn wake(&self, token: &str, kind: &str) -> anyhow::Result<Outcome> {
         let url = format!(
             "{}/v1/projects/{}/messages:send",
             self.base, self.account.project_id
         );
         let body = json!({ "message": {
             "token": token,
-            "data": { "type": "wake" },
+            "data": { "type": kind },
             "android": { "priority": "HIGH" },
         }});
         let response = self
@@ -310,7 +311,7 @@ impl Pusher {
                     }
                 } else {
                     match fcm {
-                        Some(fcm) => fcm.wake(token).await,
+                        Some(fcm) => fcm.wake(token, "wake").await,
                         None => Ok(Outcome::Sent),
                     }
                 }
@@ -319,6 +320,24 @@ impl Pusher {
                 sent.lock().unwrap().push(token.into());
                 Ok(Outcome::Sent)
             }
+        }
+    }
+}
+
+impl Pusher {
+    /// Chama o app porque um navegador precisa dele. Só no Android: no iPhone, todo aviso aparece
+    /// na tela, e este não traz mensagem nenhuma.
+    async fn call_for_browser(&self, token: &str) -> anyhow::Result<Outcome> {
+        if token.starts_with(APNS_PREFIX) {
+            return Ok(Outcome::Sent);
+        }
+        match self {
+            Self::On { fcm: Some(fcm), .. } => fcm.wake(token, "browser").await,
+            Self::Memory(sent) => {
+                sent.lock().unwrap().push(format!("navegador:{token}"));
+                Ok(Outcome::Sent)
+            }
+            _ => Ok(Outcome::Sent),
         }
     }
 }
@@ -439,8 +458,34 @@ async fn wake_user(app: &App, user: Uuid, envelope: i64, call: bool) -> anyhow::
     }
 }
 
+/// Chama, em segundo plano, o celular a que um navegador está ligado.
+pub fn call_for_browser(app: &App, session: Uuid) {
+    let app = app.clone();
+    tokio::spawn(async move {
+        let called = async {
+            let token: Option<String> =
+                sqlx::query_scalar("SELECT push_token FROM sessions WHERE id = $1")
+                    .bind(session)
+                    .fetch_optional(&app.db)
+                    .await?
+                    .flatten();
+            let Some(token) = token else { return Ok(()) };
+            let outcome = app.pusher.call_for_browser(&token).await?;
+            forget_if_gone(&app, &token, outcome).await
+        };
+        if let Err(error) = called.await {
+            tracing::warn!("falha ao chamar o celular de um navegador: {error:?}");
+        }
+    });
+}
+
 async fn wake_device(app: &App, token: &str) -> anyhow::Result<()> {
-    if app.pusher.wake(token).await? == Outcome::Gone {
+    let outcome = app.pusher.wake(token).await?;
+    forget_if_gone(app, token, outcome).await
+}
+
+async fn forget_if_gone(app: &App, token: &str, outcome: Outcome) -> anyhow::Result<()> {
+    if outcome == Outcome::Gone {
         // Os dois tipos de endereço têm começos diferentes: só um dos campos bate.
         sqlx::query(
             "UPDATE sessions SET push_token = nullif(push_token, $1),

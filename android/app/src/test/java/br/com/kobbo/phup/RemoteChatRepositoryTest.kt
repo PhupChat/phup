@@ -16,6 +16,7 @@ import br.com.kobbo.phup.data.AgentStatusDto
 import br.com.kobbo.phup.data.ApiException
 import br.com.kobbo.phup.data.ApiJson
 import br.com.kobbo.phup.data.BackupInfoDto
+import br.com.kobbo.phup.data.BrowserApi
 import br.com.kobbo.phup.data.CallDirection
 import br.com.kobbo.phup.data.CallOutcome
 import br.com.kobbo.phup.data.Candidate
@@ -65,6 +66,7 @@ import br.com.kobbo.phup.data.SharedContact
 import br.com.kobbo.phup.data.Snapshot
 import br.com.kobbo.phup.data.videoFileName
 import br.com.kobbo.phup.data.StoredBackup
+import br.com.kobbo.phup.data.StoredBrowser
 import br.com.kobbo.phup.data.StoredChat
 import br.com.kobbo.phup.data.StoredMoments
 import br.com.kobbo.phup.data.StoredPhoto
@@ -104,9 +106,9 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-private const val CHAT = "conversa"
+internal const val CHAT = "conversa"
 
-private class MemoryStore : ChatStore {
+internal class MemoryStore : ChatStore {
     private var deviceId: String? = null
     private var crypto = emptyList<KeyChange>()
     private var chats = emptyList<StoredChat>()
@@ -127,7 +129,13 @@ private class MemoryStore : ChatStore {
         this.alerts = alerts
     }
 
-    override fun load() = Snapshot(deviceId, crypto, chats, uploadedAt, photos, backup, moments, scheduled, lists, alerts)
+    private var browsers = emptyList<StoredBrowser>()
+
+    override fun saveBrowsers(browsers: List<StoredBrowser>) {
+        this.browsers = browsers
+    }
+
+    override fun load() = Snapshot(deviceId, crypto, chats, uploadedAt, photos, backup, moments, scheduled, lists, alerts, browsers)
 
     override fun saveScheduled(scheduled: List<StoredScheduled>) {
         this.scheduled = scheduled
@@ -161,6 +169,7 @@ private class MemoryStore : ChatStore {
         this.crypto = crypto
         this.chats = chats
         uploadedAt = 0
+        browsers = emptyList()
     }
 
     override fun setKeysUploadedAt(time: Long) {
@@ -168,7 +177,7 @@ private class MemoryStore : ChatStore {
     }
 }
 
-private class FakeMember(val id: String, var admin: Boolean = false, val joined: Long = 0, val agent: String? = null) {
+internal class FakeMember(val id: String, var admin: Boolean = false, val joined: Long = 0, val agent: String? = null) {
     var delivered = joined
     var read = joined
     var skipped = joined
@@ -176,7 +185,7 @@ private class FakeMember(val id: String, var admin: Boolean = false, val joined:
     fun toDto() = MemberDto(id, id, id.replaceFirstChar(Char::uppercase), admin, delivered, skipped, joined, agent)
 }
 
-private class FakeChat(val id: String, val group: Boolean, val members: MutableList<FakeMember>) {
+internal class FakeChat(val id: String, val group: Boolean, val members: MutableList<FakeMember>) {
     var generation = 0
     var ready = false
     var groupClientId: String? = null
@@ -184,7 +193,7 @@ private class FakeChat(val id: String, val group: Boolean, val members: MutableL
 }
 
 /** As mesmas regras do servidor em Rust. "ana" e "beto" já têm uma conversa a dois. */
-private class FakeServer {
+internal class FakeServer {
     val queue = mutableListOf<EnvelopeDto>()
     val everything = mutableListOf<EnvelopeDto>()
     val files = mutableMapOf<String, ByteArray>()
@@ -547,7 +556,7 @@ private class FakeServer {
 }
 
 /** Anota o que foi combinado, sem som nenhum. */
-private class FakePeer(private val user: String, private val number: Int, val events: PeerEvents) : CallPeer {
+internal class FakePeer(private val user: String, private val number: Int, val events: PeerEvents) : CallPeer {
     fun onConnected(on: Boolean) = events.connected(on)
     var camera = false
     val told = mutableListOf<Boolean>()
@@ -583,7 +592,7 @@ private class FakePeer(private val user: String, private val number: Int, val ev
 }
 
 /** Uma chamada em grupo sem som. Cada oferta e cada resposta dizem de quem são. */
-private class FakeRoom(private val user: String, val events: CameraEvents) : CallRoom {
+internal class FakeRoom(private val user: String, val events: CameraEvents) : CallRoom {
     inner class Link(val events: LinkEvents) : CallLink {
         val heard = mutableListOf<String>()
         var offers = 0
@@ -636,7 +645,7 @@ private class FakeRoom(private val user: String, val events: CameraEvents) : Cal
     }
 }
 
-private class MemorySettings : LocalStore {
+internal class MemorySettings : LocalStore {
     private val values = mutableMapOf<String, String>()
     override fun get(key: String) = values[key]
     override fun put(key: String, value: String) {
@@ -645,7 +654,7 @@ private class MemorySettings : LocalStore {
 }
 
 /** O app de uma pessoa em um aparelho. */
-private class Phone(
+internal class Phone(
     test: TestScope,
     server: FakeServer,
     user: String,
@@ -653,6 +662,7 @@ private class Phone(
     val store: MemoryStore = MemoryStore(),
     val api: FakeServer.FakeApi = server.login(user),
     val media: File = createTempDirectory("midia").toFile().apply { deleteOnExit() },
+    browserApi: BrowserApi? = null,
 ) {
     var signedOut = false
 
@@ -669,6 +679,7 @@ private class Phone(
         },
         clock = { 1_000_000_000L + test.currentTime },
         linkPreviews = LinkPreviews({ visited += it; page(it) }, MemorySettings(), scope),
+        browserApi = browserApi,
     )
 
     val messages get() = chat(CHAT).messages

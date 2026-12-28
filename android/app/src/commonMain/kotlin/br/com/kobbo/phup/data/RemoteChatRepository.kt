@@ -115,6 +115,7 @@ class RemoteChatRepository(
     private val clock: () -> Long = ::nowMillis,
     override val guardianship: Guardianship? = null,
     override val linkPreviews: LinkPreviews? = null,
+    browserApi: BrowserApi? = null,
 ) : ChatRepository {
 
     override val demo = false
@@ -133,6 +134,7 @@ class RemoteChatRepository(
     private val storedScheduled: MutableStateFlow<List<StoredScheduled>>
     private val _lists: MutableStateFlow<List<ChatList>>
     private val _alertSettings: MutableStateFlow<AlertSettings>
+    private val savedBrowsers: List<StoredBrowser>
 
     init {
         val saved = store.load()
@@ -142,6 +144,7 @@ class RemoteChatRepository(
         storedScheduled = MutableStateFlow(saved.scheduled)
         _lists = MutableStateFlow(saved.lists)
         _alertSettings = MutableStateFlow(saved.alerts)
+        savedBrowsers = if (saved.deviceId == deviceId) saved.browsers else emptyList()
         if (saved.deviceId == deviceId) {
             device = Crypto.loadDevice(saved.crypto)
             keysUploadedAt = saved.keysUploadedAt
@@ -213,6 +216,10 @@ class RemoteChatRepository(
     private val rooms = Channel<RoomSignal>(Channel.UNLIMITED)
     override val roomSignals = rooms.receiveAsFlow()
     private val arrivingRooms = mutableListOf<RoomSignal>()
+
+    override val browsers = browserApi?.let {
+        Browsers(it, this, savedBrowsers, store::saveBrowsers, LocalFile(media, "do-navegador"), scope, clock)
+    }
 
     init {
         scope.launch { pushAddresses.collect { attempt { registerPush() } } }
@@ -882,20 +889,25 @@ class RemoteChatRepository(
     private suspend fun stayConnected() {
         var wait = 1_000L
         while (true) {
-            attempt {
-                api.listen(
-                    onOpen = {
-                        registerPush()
-                        publishKeys()
-                        sync()
-                        attempt { guardianship?.refresh() }
-                        attempt { tellEnded() }
-                        attempt { lookForBackup() }
-                        wait = 1_000L
-                        outbox.trySend(Unit)
-                    },
-                    onEvent = ::onEvent,
-                )
+            try {
+                attempt {
+                    api.listen(
+                        onOpen = {
+                            registerPush()
+                            publishKeys()
+                            sync()
+                            attempt { guardianship?.refresh() }
+                            attempt { tellEnded() }
+                            attempt { lookForBackup() }
+                            attempt { browsers?.connected() }
+                            wait = 1_000L
+                            outbox.trySend(Unit)
+                        },
+                        onEvent = ::onEvent,
+                    )
+                }
+            } finally {
+                browsers?.disconnected()
             }
             delay(wait)
             wait = (wait * 2).coerceAtMost(30_000L)
@@ -1081,6 +1093,8 @@ class RemoteChatRepository(
                 outbox.trySend(Unit)
             }
             EventDto.Guardian -> attempt { guardianship?.refresh() }
+            is EventDto.Browser -> browsers?.changed(event.id, event.online)
+            is EventDto.BrowserData -> browsers?.receive(event.id, event.payload)
         }
     }
 

@@ -12,6 +12,7 @@ class Snapshot(
     val scheduled: List<StoredScheduled>,
     val lists: List<ChatList>,
     val alerts: AlertSettings,
+    val browsers: List<StoredBrowser> = emptyList(),
 )
 
 /**
@@ -33,6 +34,9 @@ interface ChatStore {
     fun saveScheduled(scheduled: List<StoredScheduled>)
     fun saveLists(lists: List<ChatList>)
     fun saveAlerts(alerts: AlertSettings)
+
+    /** As chaves dos navegadores ligados a este aparelho. Em um aparelho novo, elas não valem mais. */
+    fun saveBrowsers(browsers: List<StoredBrowser>)
 }
 
 /**
@@ -98,6 +102,7 @@ class DatabaseChatStore(private val db: Database) : ChatStore {
             scheduled = meta["scheduled"]?.let { ApiJson.decodeFromString<List<StoredScheduled>>(it) }.orEmpty(),
             lists = meta["lists"]?.let { ApiJson.decodeFromString<List<ChatList>>(it) }.orEmpty(),
             alerts = meta["alerts"]?.let { ApiJson.decodeFromString<AlertSettings>(it) } ?: AlertSettings(),
+            browsers = meta["browsers"]?.let { ApiJson.decodeFromString<List<StoredBrowser>>(it) }.orEmpty(),
         )
     }
 
@@ -123,6 +128,8 @@ class DatabaseChatStore(private val db: Database) : ChatStore {
     override fun saveLists(lists: List<ChatList>) = setMeta("lists", ApiJson.encodeToString(lists))
 
     override fun saveAlerts(alerts: AlertSettings) = setMeta("alerts", ApiJson.encodeToString(alerts))
+
+    override fun saveBrowsers(browsers: List<StoredBrowser>) = setMeta("browsers", ApiJson.encodeToString(browsers))
 
     override fun savePhotos(photos: Map<String, StoredPhoto>) = setMeta("photos", ApiJson.encodeToString(photos))
 

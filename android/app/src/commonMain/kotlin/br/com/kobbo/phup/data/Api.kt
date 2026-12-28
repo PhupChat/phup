@@ -90,6 +90,15 @@ sealed interface EventDto {
     @Serializable
     @SerialName("guardian")
     data object Guardian : EventDto
+
+    /** Uma página do Phup no navegador, ligada a este aparelho, abriu ou fechou. */
+    @Serializable
+    @SerialName("browser")
+    data class Browser(val id: String, val online: Boolean) : EventDto
+
+    @Serializable
+    @SerialName("browser_data")
+    class BrowserData(val id: String, val payload: Base64Bytes) : EventDto
 }
 
 /** Um agente de IA pronto. */
@@ -262,6 +271,12 @@ private class SendCommand(
     val call: Boolean = false,
 )
 
+@Serializable
+private class BrowserCommand(val type: String, val id: String, val payload: Base64Bytes)
+
+@Serializable
+private class LinkBody(val payload: Base64Bytes)
+
 /** Com [id], o servidor aceitou; sem ele, recusou. */
 @Serializable
 private class SendReply(
@@ -275,7 +290,7 @@ private class SendReply(
 
 private class SocketClosed : IOException()
 
-class HttpApi(private val baseUrl: String, private val http: Http, private val token: String? = null) : ChatApi, GuardianApi {
+class HttpApi(private val baseUrl: String, private val http: Http, private val token: String? = null) : ChatApi, GuardianApi, BrowserApi {
 
     /** Só enquanto a conexão está aberta. */
     @Volatile
@@ -490,6 +505,20 @@ class HttpApi(private val baseUrl: String, private val http: Http, private val t
     override suspend fun decide(wardId: String, approvalId: String, approved: Boolean) {
         call("PUT", "/wards/$wardId/approvals/$approvalId", encode(DecisionBody(approved)))
     }
+
+    // Um servidor anterior ao navegador responde que o endereço não existe.
+    override suspend fun browsers(): List<BrowserDto> = orNull { decode<List<BrowserDto>>(call("GET", "/browsers")) }.orEmpty()
+
+    override suspend fun linkBrowser(id: String, payload: ByteArray) {
+        call("PUT", "/browsers/$id", encode(LinkBody(payload)))
+    }
+
+    override suspend fun unlinkBrowser(id: String) {
+        call("DELETE", "/browsers/$id")
+    }
+
+    override fun tellBrowser(id: String, payload: ByteArray): Boolean =
+        socket?.send(encode(BrowserCommand("browser", id, payload))) ?: false
 
     private inline fun <T> orNull(block: () -> T): T? = try {
         block()

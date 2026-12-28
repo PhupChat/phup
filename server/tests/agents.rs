@@ -147,6 +147,7 @@ impl World {
             trust_proxy: false,
             admins: Arc::new([]),
             panel: Arc::default(),
+            site: Arc::default(),
             started: Instant::now(),
         };
         let url = serve(router(app.clone())).await;

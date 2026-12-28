@@ -5,8 +5,8 @@ use std::{
 
 use anyhow::Context;
 use phup_server::{
-    App, accounts, admin, age, agents, config::Config, didit, files, hub::Hub, mail::Mailer,
-    moments, panel::Panel, positions, push, router, safety,
+    App, accounts, admin, age, agents, browsers, config::Config, didit, files, hub::Hub,
+    mail::Mailer, moments, panel::Panel, positions, push, router, safety,
 };
 use sqlx::postgres::PgPoolOptions;
 use tokio::{net::TcpListener, signal::unix};
@@ -72,6 +72,9 @@ async fn main() -> anyhow::Result<()> {
             if let Err(error) = moments::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar momentos vencidos: {error:?}");
             }
+            if let Err(error) = browsers::delete_expired(&cleaner).await {
+                tracing::warn!("falha ao desligar navegadores sem uso: {error:?}");
+            }
             if let Err(error) = agents::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar agentes que saíram: {error:?}");
             }
@@ -93,11 +96,17 @@ async fn main() -> anyhow::Result<()> {
     } else {
         Panel::load(&config.admin_dir).context("não foi possível abrir as páginas do painel")?
     };
+    // Sem elas, o resto do servidor continua funcionando.
+    let site = Panel::load(&config.browser_dir).unwrap_or_else(|error| {
+        tracing::warn!("o Phup no navegador está desligado: {error}");
+        Panel::default()
+    });
     let reviewer = config.review.as_ref().map(|(email, _)| email.as_str());
     age::set_deadlines(&db, config.documents.is_some(), reviewer).await?;
     let app = App {
         admins: config.admins.into(),
         panel: panel.into(),
+        site: site.into(),
         started: Instant::now(),
         db,
         mailer: Mailer::new(config.mail)?,

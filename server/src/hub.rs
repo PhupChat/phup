@@ -15,7 +15,9 @@ use serde::{Deserialize, Serialize};
 use tokio::{sync::mpsc, time};
 use uuid::Uuid;
 
-use crate::{App, auth::Session, chats, chats::Envelope, positions::Position, safety};
+use crate::{
+    App, auth::Session, browsers, chats, chats::Envelope, keys::Blob, positions::Position, safety,
+};
 
 /// Eventos perdidos não são guardados: ao reconectar, o app busca o que faltou pela API.
 #[derive(Serialize)]
@@ -43,6 +45,16 @@ pub enum Event {
     },
     /// O vínculo com o guardião ou os pedidos de aprovação mudaram.
     Guardian,
+    /// Um navegador ligado a esta conta abriu ou fechou a página.
+    Browser {
+        id: Uuid,
+        online: bool,
+    },
+    /// O que um navegador disse ao celular. O servidor não sabe abrir.
+    BrowserData {
+        id: Uuid,
+        payload: Blob,
+    },
 }
 
 struct Connection {
@@ -54,11 +66,14 @@ struct Connection {
 /// Conexões abertas neste processo. Com mais de uma réplica, os eventos
 /// precisarão passar por Redis ou LISTEN/NOTIFY.
 #[derive(Clone, Default)]
-pub struct Hub(Arc<Mutex<HashMap<Uuid, Vec<Connection>>>>);
+pub struct Hub {
+    people: Arc<Mutex<HashMap<Uuid, Vec<Connection>>>>,
+    pub browsers: browsers::Pages,
+}
 
 impl Hub {
     pub fn send(&self, user: Uuid, event: &Event) {
-        let mut users = self.0.lock().unwrap();
+        let mut users = self.people.lock().unwrap();
         if let Some(connections) = users.get_mut(&user) {
             let text = Utf8Bytes::from(serde_json::to_string(event).expect("evento serializável"));
             // Quem não dá conta de receber é desconectado e se atualiza ao voltar.
@@ -73,25 +88,34 @@ impl Hub {
     }
 
     pub fn is_online(&self, user: Uuid) -> bool {
-        self.0.lock().unwrap().contains_key(&user)
+        self.people.lock().unwrap().contains_key(&user)
     }
 
     pub fn online(&self) -> usize {
-        let users = self.0.lock().unwrap();
+        let users = self.people.lock().unwrap();
         users.values().filter(|c| !c.is_empty()).count()
     }
 
-    /// Derruba as conexões da pessoa, menos as da sessão `except`.
+    /// O aparelho desta sessão está conectado.
+    pub fn has_session(&self, user: Uuid, session: Uuid) -> bool {
+        let users = self.people.lock().unwrap();
+        users
+            .get(&user)
+            .is_some_and(|all| all.iter().any(|c| c.session == session))
+    }
+
+    /// Derruba as conexões da pessoa, menos as da sessão `except`. Os navegadores ligados a elas vão junto.
     pub fn close(&self, user: Uuid, except: Option<Uuid>) {
-        if let Some(connections) = self.0.lock().unwrap().get_mut(&user) {
+        if let Some(connections) = self.people.lock().unwrap().get_mut(&user) {
             connections.retain(|c| Some(c.session) == except);
         }
+        self.browsers.close(user, except);
     }
 
     fn join(&self, session: &Session) -> (Uuid, mpsc::Receiver<Utf8Bytes>) {
         let (sender, receiver) = mpsc::channel(256);
         let id = Uuid::new_v4();
-        self.0
+        self.people
             .lock()
             .unwrap()
             .entry(session.user_id)
@@ -105,7 +129,7 @@ impl Hub {
     }
 
     fn leave(&self, user: Uuid, connection: Uuid) {
-        let mut users = self.0.lock().unwrap();
+        let mut users = self.people.lock().unwrap();
         if let Some(connections) = users.get_mut(&user) {
             connections.retain(|c| c.id != connection);
             if connections.is_empty() {
@@ -125,6 +149,11 @@ pub async fn connect(State(app): State<App>, session: Session, ws: WebSocketUpgr
 enum Command {
     Typing {
         chat_id: Uuid,
+    },
+    /// O que o celular diz a um navegador ligado a ele.
+    Browser {
+        id: Uuid,
+        payload: Blob,
     },
     /// Uma mensagem pela conexão que já está aberta, sem o custo de um pedido HTTP novo.
     Send {
@@ -154,6 +183,7 @@ enum Reply {
 
 async fn run(app: App, session: Session, mut socket: WebSocket) {
     let (connection, mut events) = app.hub.join(&session);
+    browsers::phone_changed(&app, &session);
     let mut ping = time::interval(Duration::from_secs(25));
     let mut last_seen = time::Instant::now();
     loop {
@@ -186,6 +216,7 @@ async fn run(app: App, session: Session, mut socket: WebSocket) {
         }
     }
     app.hub.leave(session.user_id, connection);
+    browsers::phone_changed(&app, &session);
 }
 
 async fn handle(app: &App, session: &Session, text: &str) -> Option<Reply> {
@@ -199,6 +230,10 @@ async fn handle(app: &App, session: &Session, text: &str) -> Option<Reply> {
                 app.hub
                     .send_all(&others, &Event::Typing { chat_id, user_id });
             }
+            None
+        }
+        Command::Browser { id, payload } => {
+            app.hub.browsers.tell(session.id, id, payload);
             None
         }
         Command::Send {

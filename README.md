@@ -34,7 +34,7 @@ App de conversas da Kobbo.
 - Encaminhar cria uma mensagem nova, com a marca de encaminhada e sem dizer de quem ou de qual conversa ela veio. Um arquivo é cifrado de novo, com outra chave, e sobe outra vez.
 - As fotos são regravadas antes de sair, sem localização nem outros dados da câmera.
 - A conversa consigo não usa o servidor: fica só no aparelho e funciona sem internet.
-- Uma conta fica em um aparelho por vez. Entrar em outro encerra o anterior, avisa os contatos e reenvia o que ele não tinha recebido.
+- Uma conta fica em um aparelho por vez. Entrar em outro encerra o anterior, avisa os contatos e reenvia o que ele não tinha recebido. O [navegador](#phup-no-navegador) não é outro aparelho: ele mostra o que está no celular.
 - O código de segurança, no topo da conversa ou em cada pessoa do grupo, mostra se alguém trocou as chaves no caminho. No perfil ele vira um desenho (`ui/Seal.kt`), igual nos dois celulares: a conta que leva dos números ao desenho não pode mudar entre versões.
 
 O que ela não cobre:
@@ -48,6 +48,7 @@ O que ela não cobre:
 - O banco do aparelho não tem senha própria: depende do bloqueio de tela e da proteção do Android.
 - Sem o backup ligado, perder o aparelho é perder as conversas. As fotos, os vídeos, os áudios e os arquivos delas nunca entram no backup.
 - O servidor pode apagar o backup ou devolver um mais antigo, mas não abri-lo nem alterá-lo. A proteção depende da força da senha.
+- Quando há uma página do Phup aberta em um navegador, o servidor sabe disso e vê o tamanho e a hora dos pacotes, mas não o que levam. O código da página vem do próprio servidor: quem o invadisse poderia trocá-la por outra que mostrasse as conversas a mais alguém. O app da loja não tem esse risco.
 - O projeto não passou por auditoria externa.
 
 ## QR code
@@ -55,6 +56,31 @@ O que ela não cobre:
 Cada pessoa tem o seu em Você > Meu QR code. Ele leva só o endereço `https://phup.com.br/u/usuario`. Lido dentro do app, já abre a conversa. Lido pela câmera do celular, abre essa página, que chama o app por `phup://u/usuario`; aí o app pergunta antes, porque qualquer site pode ter um endereço desses. Nos dois casos quem abre a conversa é o mesmo pedido de quando se digita o usuário, então a aprovação do guardião continua valendo.
 
 O endereço antigo, `phup.kobbo.com.br`, precisa continuar no ar: as versões do app até a 56 falam com o servidor por ele, e o app ainda aceita os QR codes que o levam.
+
+## Phup no navegador
+
+Fica em `phup.com.br/web`. A pessoa abre a página no computador, lê o QR code em Você > Phup no navegador e passa a ver as conversas ali.
+
+O navegador trabalha **por meio do celular**, que precisa estar ligado e com internet. A página não tem conta, histórico nem chaves de conversa: ela mostra o que está no celular e pede a ele que envie. No Android, o app atende mesmo fora da tela, com um aviso fixo enquanto a página está aberta. No iPhone, só com o Phup aberto.
+
+- O QR code leva um segredo de 32 bytes que o servidor nunca vê. Com ele, o celular manda à página uma chave só daquela ligação. O navegador a guarda sem poder lê-la, só usá-la.
+- A cada visita, os dois lados sorteiam números e tiram deles chaves novas (HKDF-SHA256). Os pacotes vão com AES-256-GCM e numerados: um repetido, alterado ou fora de ordem não abre. Quem roubar a chave da ligação e tiver gravado os pacotes consegue abri-los: não há sigilo futuro entre o navegador e o celular, como há entre os celulares.
+- O servidor repassa os pacotes e não guarda nenhum. A ligação vence depois de 30 dias sem uso, e cada conta pode ter 4.
+- O código só vale na tela própria do app, que pede uma confirmação. O leitor de QR code dos amigos não o aceita, para ninguém ligar um navegador por engano.
+- Nenhuma mensagem fica guardada no navegador. Fechar a página apaga tudo, menos a ligação.
+
+Por enquanto, a página não faz chamadas nem mostra momentos, não grava áudio, não manda stickers e não administra grupos. Um vídeo escolhido no computador vai como arquivo, sem ser comprimido.
+
+O código está em `server/browser` (React e Tailwind), e o `Dockerfile` já o compila. As duas pontas da conversa são `server/browser/src/lib/cipher.ts` e `protocol.ts`, na página, e `BrowserCipher.kt` e `BrowserMessages.kt`, no app: mudar uma pede mudar a outra. Para mexer na página:
+
+```sh
+cd server/browser
+npm ci
+npm run build                 # o servidor lê de WEB_DIR=browser/dist
+npm run dev                   # ou com atualização na hora, em localhost:5173/web
+```
+
+O serviço do Android que atende a página é do tipo `remoteMessaging`, que precisa ser declarado no Play Console, em Conteúdo do app > Permissões de serviço em primeiro plano.
 
 ## Backup
 
@@ -235,6 +261,7 @@ As chamadas usam um segundo endereço (PushKit), o único que faz um iPhone fech
 7. Conversas fixadas, listas e contatos do celular (pronto)
 8. Emojis, stickers e GIFs (pronto; a busca de GIFs precisa da variável `KLIPY_KEY`)
 9. Vídeos na conversa, da galeria ou da câmera (pronto)
+10. Phup no navegador, ligado ao celular (pronto)
 
 Os emojis em português vêm do Emojibase (licença MIT). Os stickers são desenhos próprios, gerados por `android/stickers/gerar.py`. As fontes Figtree e Gabarito são distribuídas sob a SIL Open Font License (`android/LICENSE-*.txt`).
 

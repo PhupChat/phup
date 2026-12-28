@@ -6,6 +6,7 @@ import android.net.Network
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.ProcessLifecycleOwner
+import br.com.kobbo.phup.browser.BrowserHost
 import br.com.kobbo.phup.data.AccountState
 import br.com.kobbo.phup.data.Accounts
 import br.com.kobbo.phup.data.AndroidAccountStorage
@@ -54,7 +55,10 @@ class PhupApp : Application() {
     @Volatile var callFloating = false
     @Volatile var conversationsShown = false
 
-    /** Com o app na tela ou em uma chamada, ele fica conectado ao servidor. */
+    /** Há uma página do Phup aberta em um navegador, e ela depende deste aparelho. */
+    val servingBrowser = MutableStateFlow(false)
+
+    /** Com o app na tela, em uma chamada ou atendendo um navegador, ele fica conectado ao servidor. */
     private val connected = MutableStateFlow(false)
 
     val pushAddresses = MutableStateFlow(emptyList<PushAddress>())
@@ -105,7 +109,8 @@ class PhupApp : Application() {
         super.onCreate()
         CallHost(this, calls).start(scope)
         LocationHost(this).start(scope)
-        scope.launch { combine(visible, calls.state) { shown, call -> shown || call != null }.collect { connected.value = it } }
+        BrowserHost(this).start(scope)
+        scope.launch { combine(visible, calls.state, servingBrowser) { shown, call, serving -> shown || call != null || serving }.collect { connected.value = it } }
         Notifier.createChannel(this)
         startFirebase()
         keepAlarm()

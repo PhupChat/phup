@@ -86,6 +86,7 @@ fun HomeScreen(
     onPrivacy: () -> Unit,
     onNewGroup: () -> Unit,
     onMyCode: () -> Unit,
+    onBrowsers: () -> Unit,
     onScan: () -> Unit,
     onLogout: (() -> Unit)?,
     /** Sem id, cria uma lista; a conversa já entra marcada. */
@@ -126,7 +127,7 @@ fun HomeScreen(
                 )
                 Tab.Moments -> MomentsTab(me, moments, onNew = { if (repository.demo) platform.notReady() else attaching = true }, onOpenMoment)
                 Tab.Calls -> CallsTab(calls, onCall)
-                Tab.You -> YouTab(me, scheme, onAppearance, repository, onBackup, onGuardian, onPrivacy, onMyCode, { onAlerts(null) }, onLogout, onPhoto = repository::setMyPhoto.takeIf { !repository.demo })
+                Tab.You -> YouTab(me, scheme, onAppearance, repository, onBackup, onGuardian, onPrivacy, onMyCode, onBrowsers, { onAlerts(null) }, onLogout, onPhoto = repository::setMyPhoto.takeIf { !repository.demo })
             }
         }
         GlassTabBar(
@@ -704,6 +705,7 @@ private fun YouTab(
     onGuardian: () -> Unit,
     onPrivacy: () -> Unit,
     onMyCode: () -> Unit,
+    onBrowsers: () -> Unit,
     onAlerts: () -> Unit,
     onLogout: (() -> Unit)?,
     onPhoto: ((ByteArray?) -> Unit)?,
@@ -713,6 +715,7 @@ private fun YouTab(
     val backup by repository.backup.collectAsStateWithLifecycle()
     val guardian = repository.guardianship?.state?.collectAsStateWithLifecycle()?.value
     val alerts by repository.alertSettings.collectAsStateWithLifecycle()
+    val browsers = repository.browsers?.all?.collectAsStateWithLifecycle()?.value
     var leaving by rememberSaveable { mutableStateOf(false) }
     val platform = rememberPlatform()
     TabPage(
@@ -735,6 +738,7 @@ private fun YouTab(
             Column(Modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp)) {
                 if (onPhoto != null) Setting(PhupIcons.Camera, "Foto de perfil") { changingPhoto = true }
                 if (me.username != null) Setting(PhupIcons.Code, "Meu QR code", onClick = onMyCode)
+                if (browsers != null) Setting(PhupIcons.Computer, "Phup no navegador", if (browsers.any { it.online }) "Aberto" else "", onBrowsers)
                 Setting(PhupIcons.Palette, "Aparência", scheme.label, onAppearance)
                 if (!repository.demo) Setting(PhupIcons.Storage, "Backup", if (backup.enabled) "Ligado" else "Desligado", onBackup)
                 Setting(PhupIcons.Bell, "Notificações", if (alerts.onlyFavorites) "Só favoritos" else "", onAlerts)
