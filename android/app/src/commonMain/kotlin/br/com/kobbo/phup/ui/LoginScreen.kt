@@ -145,6 +145,7 @@ fun SignUpScreen(accounts: Accounts) {
             TextButton(accounts::logout, Modifier.align(Alignment.CenterHorizontally)) { Text("Entrar com outro e-mail") }
         }
         current.needsDocument && !later -> EntryPage("Confirme a sua idade", listOfNotNull(AGE_REASON, current.deadlineNote()).joinToString(" ")) {
+            AgeLaw()
             DocumentForm(guardianship, onLater = { later = true }, onDone = {})
             TextButton(
                 {

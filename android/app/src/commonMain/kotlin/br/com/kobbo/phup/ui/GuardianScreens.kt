@@ -35,9 +35,15 @@ import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.kobbo.phup.data.ApprovalDto
@@ -56,6 +62,33 @@ import kotlinx.coroutines.delay
 const val AGE_REASON = 
     "Fotografe o seu RG ou a sua CNH e tire uma selfie. As fotos servem só para ler a data de nascimento e " +
         "comparar o seu rosto com o do documento, e o Phup não as guarda."
+
+/**
+ * Por que o Phup pede isso. A lei não fala em selfie nem em prazo, então o texto diz o que ela pede
+ * e o que é escolha do Phup.
+ */
+@Composable
+fun AgeLaw() {
+    Column(
+        Modifier.fillMaxWidth().clip(MaterialTheme.shapes.large).background(PhupColors.Field).padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text("Por que pedimos isso?", style = MaterialTheme.typography.titleSmall)
+        Text(
+            buildAnnotatedString {
+                append(
+                    "A Lei Felca (ECA Digital, Lei 15.211/2025) pede mais proteção para crianças e adolescentes na internet. " +
+                        "Para isso, precisamos saber a sua idade de verdade, e só perguntar não basta. " +
+                        "O documento, a selfie e o prazo são a forma que o Phup escolheu. ",
+                )
+                withLink(LinkAnnotation.Url("$SITE/privacidade#idade", TextLinkStyles(SpanStyle(color = PhupColors.Accent, textDecoration = TextDecoration.Underline)))) {
+                    append("Saiba mais")
+                }
+            },
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
 
 /** O que acontece com o prazo, para quem ainda não confirmou a idade. */
 fun GuardianState.deadlineNote(): String? = when {
@@ -104,6 +137,7 @@ fun AgeScreen(guardianship: Guardianship, onBack: () -> Unit) {
             val state by guardianship.state.collectAsStateWithLifecycle()
             Text(AGE_REASON, style = MaterialTheme.typography.bodyLarge)
             state?.deadlineNote()?.let { Text(it, style = MaterialTheme.typography.titleSmall) }
+            AgeLaw()
             DocumentForm(guardianship, onLater = null, onDone = onBack)
         }
     }
