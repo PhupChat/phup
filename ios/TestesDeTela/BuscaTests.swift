@@ -30,7 +30,7 @@ final class BuscaTests: XCTestCase {
 
     func testAbreUmaMensagemAntigaLongeDoFim() {
         write("vizinhos", in: "Buscar pessoas e mensagens")
-        element("Vizinhos do 402").tap()
+        tapWhenVisible("Vizinhos do 402")
         let field = app.textViews.firstMatch
         XCTAssert(field.waitForExistence(timeout: 10))
         for number in 1...12 {
@@ -54,6 +54,14 @@ final class BuscaTests: XCTestCase {
 
     private func element(_ label: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
+    }
+
+    /// Enquanto a lista se filtra, a conversa ainda está no lugar antigo, atrás do teclado.
+    private func tapWhenVisible(_ label: String) {
+        let target = element(label)
+        let visible = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: target)
+        wait(for: [visible], timeout: 20)
+        target.tap()
     }
 
     private func write(_ text: String, in label: String) {
