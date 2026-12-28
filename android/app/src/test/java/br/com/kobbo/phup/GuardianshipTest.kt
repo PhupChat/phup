@@ -24,7 +24,7 @@ private class FakeGuardianApi(var status: GuardianStatusDto) : GuardianApi {
 
     override suspend fun guardian() = failure?.let { throw it } ?: status
 
-    override suspend fun sendDocument(front: ByteArray, back: ByteArray?) {
+    override suspend fun sendDocument(front: ByteArray, back: ByteArray?, selfie: ByteArray) {
         if (status.verified) throw ApiException(409, "already_verified", "")
         status = status.copy(verified = true, adult = true)
     }
@@ -64,7 +64,7 @@ class GuardianshipTest {
     fun `o documento confirma a idade mesmo se a resposta se perdeu`() = runTest {
         val guardianship = Guardianship(FakeGuardianApi(GuardianStatusDto(documents = true)))
         assertTrue(guardianship.refresh().needsDocument)
-        repeat(2) { guardianship.sendDocument(byteArrayOf(1), null) }
+        repeat(2) { guardianship.sendDocument(byteArrayOf(1), null, byteArrayOf(2)) }
         val state = guardianship.state.value!!
         assertFalse(state.needsDocument)
         assertTrue(state.status.adult)
@@ -86,7 +86,7 @@ class GuardianshipTest {
         api.status = api.status.copy(verifyIn = -5)
         assertTrue(guardianship.refresh().late)
         assertEquals(null, guardianship.state.value!!.timeLeft(due))
-        guardianship.sendDocument(byteArrayOf(1), null)
+        guardianship.sendDocument(byteArrayOf(1), null, byteArrayOf(2))
         assertFalse(guardianship.state.value!!.late)
 
         // Sem a leitura de documentos, não há prazo nem trava.

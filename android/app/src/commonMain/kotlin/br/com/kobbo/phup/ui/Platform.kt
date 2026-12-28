@@ -109,6 +109,10 @@ expect fun PhotoSourceSheet(
     onPhoto: (FileDraft) -> Unit,
 )
 
+/** Abre a câmera, na da frente quando o aparelho deixa escolher. Não oferece a galeria. */
+@Composable
+expect fun rememberTakeSelfie(onPhoto: (FileDraft) -> Unit): () -> Unit
+
 /** Abre o seletor de arquivos do sistema, que não pede permissão. */
 @Composable
 expect fun rememberPickFiles(onPick: (List<FileDraft>) -> Unit): () -> Unit

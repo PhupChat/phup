@@ -47,7 +47,7 @@ targets:
           - CFBundleURLName: br.com.kobbo.phup
             CFBundleURLSchemes: [phup]
         PhupServidor: https://phup.com.br
-        NSCameraUsageDescription: O Phup usa a câmera para as chamadas de vídeo, para as fotos e os vídeos que você mandar e para ler QR codes.
+        NSCameraUsageDescription: O Phup usa a câmera para as chamadas de vídeo, para as fotos e os vídeos que você mandar, para confirmar a sua idade e para ler QR codes.
         NSContactsUsageDescription: O Phup usa os contatos para abrir ou guardar os que você pedir. A sua agenda não sai do iPhone.
         NSLocationWhenInUseUsageDescription: O Phup lê a sua localização para mandar onde você está ou mostrar o caminho em tempo real a quem você escolher, até o tempo acabar.
         NSMicrophoneUsageDescription: O Phup usa o microfone nas chamadas e para gravar as suas mensagens de voz e o som dos seus vídeos.

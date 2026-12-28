@@ -57,9 +57,9 @@ private fun checkCamera() {
     }
 }
 
-private suspend fun photograph(side: Int): FileDraft? {
+private suspend fun photograph(side: Int, selfie: Boolean = false): FileDraft? {
     checkCamera()
-    return takePhoto()?.let { toDraft(it, side) }
+    return takePhoto(selfie)?.let { toDraft(it, side) }
 }
 
 /** Faz [block] e mostra o que deu errado, se algo deu. */
@@ -120,6 +120,13 @@ actual fun PhotoSourceSheet(
         }),
         onRemove, more,
     )
+}
+
+@Composable
+actual fun rememberTakeSelfie(onPhoto: (FileDraft) -> Unit): () -> Unit {
+    val scope = rememberCoroutineScope()
+    val deliver by rememberUpdatedState(onPhoto)
+    return { scope.attempt { photograph(PHOTO_SIDE, selfie = true)?.let { deliver(it) } } }
 }
 
 @Composable

@@ -6,6 +6,7 @@ pub mod backup;
 pub mod calls;
 pub mod chats;
 pub mod config;
+pub mod didit;
 pub mod error;
 pub mod files;
 pub mod gifs;
@@ -49,7 +50,7 @@ pub struct App {
     /// Sem ele, só dá para mandar GIFs da galeria e do teclado.
     pub gifs: Option<gifs::Search>,
     /// Sem ele, ninguém confirma a idade.
-    pub documents: Option<age::Reader>,
+    pub documents: Option<didit::Reader>,
     pub trust_proxy: bool,
     /// E-mails de quem administra. Vazio, o painel não existe.
     pub admins: Arc<[String]>,

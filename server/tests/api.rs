@@ -9,7 +9,7 @@ use futures_util::{SinkExt, StreamExt};
 use phup_server::{
     App, accounts, age, backup,
     calls::Turn,
-    files,
+    didit, files,
     hub::Hub,
     mail::Mailer,
     moments, positions,
@@ -57,7 +57,7 @@ impl Server {
                 key: "chave".into(),
             }),
             review: Some(("revisor@exemplo.com".into(), "246810".into())),
-            documents: Some(age::Reader::new(didit().await, "chave-didit".into()).unwrap()),
+            documents: Some(didit::Reader::new(fake_didit().await, "chave-didit".into()).unwrap()),
             trust_proxy: false,
             admins: ["chefe@exemplo.com".to_owned()].into(),
             panel: Arc::default(),
@@ -2193,40 +2193,118 @@ async fn dois_adolescentes_precisam_dos_dois_guardioes(db: PgPool) {
 // Documento
 
 /// Uma Didit de mentira. A "foto" traz a resposta depois dos primeiros bytes de um JPEG.
-async fn didit() -> String {
+async fn fake_didit() -> String {
     use axum::{Json, Router, body::Bytes, extract::DefaultBodyLimit, http, routing::post};
-    let router = Router::new().route(
-        "/v3/id-verification/",
-        post(async |headers: http::HeaderMap, body: Bytes| {
-            assert_eq!(headers["x-api-key"], "chave-didit");
-            let text = String::from_utf8_lossy(&body);
-            // As fotos não podem ficar guardadas lá.
-            let (_, rest) = text.split_once("name=\"save_api_request\"").unwrap();
-            assert!(rest.trim_start().starts_with("false"));
-            let (_, rest) = text.split_once("<<").unwrap();
-            let (answer, _) = rest.split_once(">>").unwrap();
-            let answer: Value = serde_json::from_str(answer).unwrap();
-            let status = answer["http"].as_u64().unwrap_or(200) as u16;
-            (http::StatusCode::from_u16(status).unwrap(), Json(answer))
-        })
-        .layer(DefaultBodyLimit::disable()),
-    );
+    // Cada foto de teste leva a resposta que quer, entre << e >>.
+    let answer = async |headers: http::HeaderMap, body: Bytes| {
+        assert_eq!(headers["x-api-key"], "chave-didit");
+        let text = String::from_utf8_lossy(&body);
+        // As fotos não podem ficar guardadas lá.
+        let (_, rest) = text.split_once("name=\"save_api_request\"").unwrap();
+        assert!(rest.trim_start().starts_with("false"));
+        let (_, rest) = text.split_once("<<").unwrap();
+        let (answer, _) = rest.split_once(">>").unwrap();
+        let answer: Value = serde_json::from_str(answer).unwrap();
+        let status = answer["http"].as_u64().unwrap_or(200) as u16;
+        (http::StatusCode::from_u16(status).unwrap(), Json(answer))
+    };
+    let router = Router::new()
+        .route("/v3/id-verification/", post(answer))
+        .route("/v3/passive-liveness/", post(answer))
+        .route("/v3/face-match/", post(answer))
+        .layer(DefaultBodyLimit::disable());
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
     tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
     url
 }
 
-fn photo(answer: Value) -> Value {
+fn picture(answer: Value) -> String {
     let mut bytes = b"\xFF\xD8\xFF".to_vec();
     bytes.extend(format!("<<{answer}>>").bytes());
-    json!({ "front": base64::engine::general_purpose::STANDARD.encode(bytes) })
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+/// O documento, com uma selfie que passa nas duas conferências.
+fn photo(answer: Value) -> Value {
+    let face =
+        json!({ "liveness": { "status": "Approved" }, "face_match": { "status": "Approved" } });
+    json!({ "front": picture(answer), "selfie": picture(face) })
 }
 
 fn approved(birth: &str, name: &str) -> Value {
     json!({ "id_verification": {
-        "status": "Approved", "date_of_birth": birth, "full_name": name, "warnings": []
+        "status": "Approved", "date_of_birth": birth, "full_name": name, "warnings": [],
+        "portrait_image": picture(json!({}))
     }})
+}
+
+#[sqlx::test]
+async fn selfie_precisa_ser_do_dono_do_documento(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let ana = server.person("ana").await;
+    let send = async |document: Value, selfie: Value| {
+        let body = json!({ "front": picture(document), "selfie": picture(selfie) });
+        let (status, body) = server.post("/age", &ana.token, body).await;
+        // O limite do dia tem o seu próprio teste.
+        sqlx::query("DELETE FROM document_checks")
+            .execute(&db)
+            .await
+            .unwrap();
+        (
+            status.as_u16(),
+            body["code"].as_str().unwrap_or("").to_owned(),
+        )
+    };
+    let face = |liveness: &str, matched: &str, risk: &str| {
+        let warnings = json!([{ "risk": risk, "log_type": "error" }]);
+        json!({
+            "liveness": { "status": liveness, "warnings": warnings },
+            "face_match": { "status": matched, "warnings": warnings }
+        })
+    };
+    let document = || approved("1990-05-01", "Ana");
+
+    // Um app antigo não manda a selfie.
+    let (_, body) = server
+        .post("/age", &ana.token, json!({ "front": picture(document()) }))
+        .await;
+    assert_eq!(body["code"], "selfie_required");
+    for (selfie, code) in [
+        (
+            face("Declined", "Approved", "NO_FACE_DETECTED"),
+            "selfie_no_face",
+        ),
+        (
+            face("Declined", "Approved", "LIVENESS_FACE_ATTACK"),
+            "selfie_not_live",
+        ),
+        (
+            face("Approved", "Approved", "MULTIPLE_FACES_DETECTED"),
+            "selfie_many_faces",
+        ),
+        (
+            face("Approved", "Declined", "LOW_FACE_MATCH_SIMILARITY"),
+            "selfie_mismatch",
+        ),
+        (
+            face("Approved", "Declined", "NO_REFERENCE_IMAGE"),
+            "document_no_portrait",
+        ),
+    ] {
+        assert_eq!(send(document(), selfie).await, (422, code.into()));
+    }
+    let good = || face("Approved", "Approved", "");
+    let mut faceless = document();
+    faceless["id_verification"]["portrait_image"] = Value::Null;
+    assert_eq!(
+        send(faceless, good()).await,
+        (422, "document_no_portrait".into())
+    );
+    assert_eq!(send(document(), json!({ "http": 403 })).await.0, 502);
+    assert_eq!(server.get("/guardian", &ana.token).await["verified"], false);
+    assert_eq!(send(document(), good()).await.0, 204);
+    assert_eq!(server.get("/guardian", &ana.token).await["verified"], true);
 }
 
 #[sqlx::test]
@@ -2247,7 +2325,11 @@ async fn documento_confirma_a_idade_uma_vez(db: PgPool) {
         }})
     };
     let (_, body) = server
-        .post("/age", &ana.token, json!({ "front": b64("texto") }))
+        .post(
+            "/age",
+            &ana.token,
+            json!({ "front": b64("texto"), "selfie": b64("texto") }),
+        )
         .await;
     assert_eq!(body["code"], "document_invalid");
     // Falhas do serviço e a chave do sandbox não gastam tentativas nem confirmam ninguém.

@@ -44,7 +44,7 @@ data class ApprovalDto(
 
 interface GuardianApi {
     suspend fun guardian(): GuardianStatusDto
-    suspend fun sendDocument(front: ByteArray, back: ByteArray?)
+    suspend fun sendDocument(front: ByteArray, back: ByteArray?, selfie: ByteArray)
     suspend fun guardianCode(): GuardianCodeDto
     suspend fun leaveGuardian()
     suspend fun wards(): List<WardDto>
@@ -119,9 +119,9 @@ class Guardianship(private val api: GuardianApi) {
         GuardianState(status, wards, (_state.value?.version ?: 0) + 1, status.verifyIn?.let { nowMillis() + it * 1_000 }).also { _state.value = it }
     }
 
-    suspend fun sendDocument(front: ByteArray, back: ByteArray?) {
+    suspend fun sendDocument(front: ByteArray, back: ByteArray?, selfie: ByteArray) {
         try {
-            api.sendDocument(front, back)
+            api.sendDocument(front, back, selfie)
         } catch (e: ApiException) {
             // A resposta de um envio anterior se perdeu no caminho.
             if (e.code != "already_verified") throw e

@@ -447,7 +447,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                     .onSizeChanged { composerHeight = it.height }
                     .navigationBarsPadding()
                     .padding(10.dp),
-            ) { SystemNote("Confirme a sua idade para voltar a escrever. Toque para enviar o documento.", onClick = onAge) }
+            ) { SystemNote("Confirme a sua idade para voltar a escrever. Toque para mandar as fotos.", onClick = onAge) }
         } else {
             Composer(
                 repository = repository,

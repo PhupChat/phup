@@ -65,15 +65,17 @@ O app repete a cópia uma vez por dia, quando está aberto, e oferece a restaura
 
 Quem tem menos de 16 anos só conversa depois que um adulto se vincula à conta como guardião. Dos 16 aos 18, o vínculo é opcional. O guardião aprova cada contato e cada grupo, e pode mudar de ideia depois. Ele não lê as mensagens, que seguem cifradas de ponta a ponta, e não vê o nome dos grupos, que o servidor também não conhece.
 
-A regra depende da data de nascimento, lida de um documento pela Didit quando a variável `DIDIT_API_KEY` existe. As fotos passam pelo servidor sem serem gravadas, e a Didit recebe o pedido de não guardá-las. Sem a variável, o app não mostra nada disso, e enquanto a data estiver vazia a conta funciona como antes.
+A regra depende da data de nascimento, lida de um documento pela Didit quando a variável `DIDIT_API_KEY` existe. Uma selfie vai junto, para mostrar que o documento é da própria pessoa: a Didit confere se ela foi tirada na hora e compara o rosto com o do documento. As fotos passam pelo servidor sem serem gravadas, e a Didit recebe o pedido de não guardá-las. Sem a variável, o app não mostra nada disso, e enquanto a data estiver vazia a conta funciona como antes.
 
-Com ela, cada conta nova tem 72 horas para confirmar a idade, e quem já usava o Phup tem 30 dias, contados de quando o servidor inicia com a chave. Depois do prazo, a pessoa ainda lê e recebe, mas o servidor recusa mensagens, conversas e grupos novos (`age_required`). Iniciar o servidor sem a chave apaga os prazos. A conta de `REVIEW_LOGIN` não tem prazo. Se o crédito da Didit acabar, ninguém consegue confirmar a idade: acompanhe o saldo. Antes de ligar em produção, desligue o uso dos dados para treinar modelos no painel da Didit, em Organization Settings > General > Privacy and data use: a política de privacidade promete isso, e a Didit deixa ligado por padrão.
+Com ela, cada conta nova tem 72 horas para confirmar a idade, e quem já usava o Phup tem 30 dias, contados de quando o servidor inicia com a chave. Depois do prazo, a pessoa ainda lê e recebe, mas o servidor recusa mensagens, conversas e grupos novos (`age_required`). Iniciar o servidor sem a chave apaga os prazos. A conta de `REVIEW_LOGIN` não tem prazo. Se o crédito da Didit acabar, ninguém consegue confirmar a idade: acompanhe o saldo. Cada conferência completa faz três chamadas (selfie, documento e comparação) e custa uns US$ 0,25 a 0,30; uma selfie recusada para na primeira, de US$ 0,05. Antes de ligar em produção, desligue o uso dos dados para treinar modelos no painel da Didit, em Organization Settings > General > Privacy and data use: a política de privacidade promete isso, e a Didit deixa ligado por padrão.
 
-Para testar um documento, sem banco e sem guardar nada:
+Só `server/src/didit.rs` conhece a Didit. Para trocar de serviço, basta outro `read` que receba as fotos e devolva a data de nascimento ou o motivo da recusa.
+
+Para testar um documento e uma selfie, sem banco e sem guardar nada:
 
 ```sh
 cd server
-DIDIT_API_KEY=... cargo run --example documento -- frente.jpg verso.jpg
+DIDIT_API_KEY=... cargo run --example documento -- selfie.jpg frente.jpg verso.jpg
 ```
 
 ## Servidor

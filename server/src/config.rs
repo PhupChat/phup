@@ -1,6 +1,6 @@
 use anyhow::{Context, bail};
 
-use crate::{age, auth::normalize_email, calls::Turn, gifs::Search, push::ApnsKey};
+use crate::{auth::normalize_email, calls::Turn, didit, gifs::Search, push::ApnsKey};
 
 pub struct Config {
     pub database_url: String,
@@ -64,7 +64,7 @@ impl Config {
         }
         Ok(Self {
             documents: optional("DIDIT_API_KEY")
-                .map(|key| (optional("DIDIT_URL").unwrap_or(age::URL.into()), key)),
+                .map(|key| (optional("DIDIT_URL").unwrap_or(didit::URL.into()), key)),
             admins,
             admin_dir: optional("ADMIN_DIR").unwrap_or("/admin".into()),
             database_url: required("DATABASE_URL")?,

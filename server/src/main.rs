@@ -5,7 +5,7 @@ use std::{
 
 use anyhow::Context;
 use phup_server::{
-    App, accounts, admin, age, config::Config, files, hub::Hub, mail::Mailer, moments,
+    App, accounts, admin, age, config::Config, didit, files, hub::Hub, mail::Mailer, moments,
     panel::Panel, positions, push, router, safety,
 };
 use sqlx::postgres::PgPoolOptions;
@@ -104,7 +104,7 @@ async fn main() -> anyhow::Result<()> {
         gifs: config.gifs,
         documents: config
             .documents
-            .map(|(url, key)| age::Reader::new(url, key))
+            .map(|(url, key)| didit::Reader::new(url, key))
             .transpose()?,
         trust_proxy: config.trust_proxy,
     };

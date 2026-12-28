@@ -118,7 +118,7 @@ fun HomeScreen(
             when (tab) {
                 Tab.Chats -> ChatsTab(
                     chats, typing, lists, onOpenChat, onOpenMessage,
-                    ageNote = guardian?.takeIf { it.needsDocument }?.let { it.deadlineNote() ?: "Toque para enviar o documento." },
+                    ageNote = guardian?.takeIf { it.needsDocument }?.let { it.deadlineNote() ?: "Toque para mandar as fotos." },
                     onAge = onAge,
                     onEditList = { id: String? -> onEditList(id, null) }.takeIf { !repository.demo },
                     onOptions = { id: String -> optionsFor = id }.takeIf { !repository.demo },
