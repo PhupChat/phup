@@ -5,6 +5,7 @@ use crate::{
         Agents,
         calendar::Google,
         mind::{self, Mind},
+        web::{self, Web},
     },
     auth::normalize_email,
     calls::Turn,
@@ -112,6 +113,9 @@ fn agents() -> anyhow::Result<Agents> {
         .map_or(Ok(60), |v| v.parse())
         .context("AGENT_DAILY_CALLS inválida")?;
     let url = optional("AGENT_URL").unwrap_or(mind::URL.into());
+    let searches = optional("AGENT_DAILY_SEARCHES")
+        .map_or(Ok(10), |v| v.parse())
+        .context("AGENT_DAILY_SEARCHES inválida")?;
     Ok(Agents {
         mind: optional("VULTR_INFERENCE_KEY")
             .zip(optional("AGENT_MODEL"))
@@ -121,6 +125,11 @@ fn agents() -> anyhow::Result<Agents> {
             .zip(optional("GOOGLE_CLIENT_SECRET"))
             .map(|(id, secret)| Google::new(id, secret, site.trim_end_matches('/')))
             .transpose()?,
+        web: optional("BRAVE_SEARCH_KEY").map(|key| Web {
+            url: web::URL.into(),
+            key,
+            daily: searches,
+        }),
         ..Agents::default()
     })
 }
