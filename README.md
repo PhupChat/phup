@@ -81,7 +81,7 @@ DIDIT_API_KEY=... cargo run --example documento -- selfie.jpg frente.jpg verso.j
 
 ## Agentes de IA
 
-Quem administra um grupo pode colocar nele um agente de IA, ao criar o grupo ou depois. Há cinco prontos: Família, Finanças, Viagens, Festas e encontros e Estudos. O texto de cada um está em `server/src/agents/kinds.rs`. Cada grupo tem no máximo um, para dois agentes não conversarem entre si.
+Quem administra um grupo pode colocar nele um agente de IA, ao criar o grupo ou depois. Há cinco prontos: Lia (família), Nico (finanças), Malu (viagens), Gui (festas e encontros) e Nina (estudos). Para chamar um deles, escreva @ e o nome. O texto de cada um está em `server/src/agents/kinds.rs`. Cada grupo tem no máximo um, para dois agentes não conversarem entre si.
 
 **A conversa de um grupo com agente não é só das pessoas dele.** O agente é um participante a mais, com chaves próprias, mas essas chaves ficam no servidor. Ele lê tudo o que é escrito depois que entra, e a parte recente da conversa vai para a Vultr, que roda o modelo. O app conta isso antes de colocar o agente, no aviso da conversa e nos dados do grupo, e o próprio agente se apresenta. Tirá-lo encerra a leitura. Os outros grupos e as conversas a dois não mudam em nada.
 

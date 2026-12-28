@@ -1,16 +1,18 @@
 package br.com.kobbo.phup.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -28,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import br.com.kobbo.phup.data.AgentDto
@@ -36,6 +39,8 @@ import br.com.kobbo.phup.data.ApiException
 import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.Contact
 import br.com.kobbo.phup.data.GroupMember
+import br.com.kobbo.phup.data.callName
+import br.com.kobbo.phup.data.mentionStart
 import kotlinx.io.IOException
 
 private val Ticket = Regex("phup://agenda/([0-9a-f]{64})/?")
@@ -121,58 +126,75 @@ fun AddAgentScreen(repository: ChatRepository, chatId: String, onBack: () -> Uni
     }
 }
 
-/** O que um agente faz e as agendas que ele lê. */
-@OptIn(ExperimentalMaterial3Api::class)
+/** Oferece o agente quando a pessoa escreve @. */
 @Composable
-fun AgentSheet(repository: ChatRepository, chatId: String, agent: GroupMember, myId: String?, canManage: Boolean, onDismiss: () -> Unit) {
+fun MentionBar(agent: GroupMember, draft: TextFieldState) {
+    val name = agent.callName
+    if (mentionStart(draft.text, draft.selection.max, name) == null) return
+    Row(
+        Modifier
+            .clip(CircleShape)
+            .background(Color.White)
+            .clickable(role = Role.Button) {
+                val end = draft.selection.max
+                val start = mentionStart(draft.text, end, name) ?: return@clickable
+                draft.edit {
+                    replace(start, end, "@$name ")
+                    placeCursorBeforeCharAt(start + name.length + 2)
+                }
+            }
+            .heightIn(min = 48.dp)
+            .padding(start = 6.dp, end = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Avatar(Contact(agent.id, agent.name, avatar = null, photo = agent.photo), 34.dp)
+        Text("@$name", style = MaterialTheme.typography.titleMedium)
+        Text("Agente de IA", style = MaterialTheme.typography.bodyMedium, color = PhupColors.Muted)
+    }
+}
+
+/** As agendas que o agente lê, com a opção de ligar ou desligar a desta pessoa. */
+@Composable
+fun AgentCalendar(repository: ChatRepository, chatId: String, agent: GroupMember, myId: String?) {
     val request = rememberRequest()
     val browser = LocalUriHandler.current
-    var status by remember { mutableStateOf<AgentStatusDto?>(null) }
-    var removing by rememberSaveable { mutableStateOf(false) }
+    var status by remember(agent.id) { mutableStateOf<AgentStatusDto?>(null) }
     var connecting by rememberSaveable { mutableStateOf(false) }
     // Também ao voltar do navegador, onde a agenda é ligada.
-    LifecycleResumeEffect(chatId) {
+    LifecycleResumeEffect(chatId, agent.id) {
         request.run { status = repository.agent(chatId) }
         onPauseOrDispose {}
     }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White) {
-        Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
-            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(agent.name, style = MaterialTheme.typography.titleLarge)
-                status?.let { Text(it.description, style = MaterialTheme.typography.bodyMedium) }
-                Text(
-                    "É uma inteligência artificial e pode errar. Lê o que é escrito no grupo, mas não abre fotos, áudios nem arquivos.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = PhupColors.Muted,
-                )
-                status?.calendars?.takeIf { it.isNotEmpty() }?.let { calendars ->
-                    Text(
-                        "Agendas ligadas: " + calendars.joinToString(", ") { if (it.id == myId) "a sua" else it.name.orEmpty() },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = PhupColors.Muted,
-                    )
+    val current = status
+    if (current == null && request.error == null) return
+    val calendars = current?.calendars.orEmpty()
+    Column {
+        SectionTitle("Google Agenda")
+        Column(Modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp)) {
+            when {
+                current == null -> ActionRow(PhupIcons.Clock, "Tentar de novo") {
+                    request.run { status = repository.agent(chatId) }
                 }
-                request.error?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = PhupColors.Missed) }
-            }
-            if (request.busy) {
-                Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = PhupColors.Accent)
-                }
-            } else {
-                status?.let { current ->
-                    if (current.calendars.any { it.id == myId }) {
-                        ActionRow(PhupIcons.Clock, "Desligar minha agenda") {
-                            request.run {
-                                repository.disconnectCalendar(chatId)
-                                status = repository.agent(chatId)
-                            }
-                        }
-                    } else if (current.calendar) {
-                        ActionRow(PhupIcons.Clock, "Ligar minha agenda") { connecting = true }
+                calendars.any { it.id == myId } -> ActionRow(PhupIcons.Clock, "Desligar minha agenda") {
+                    request.run {
+                        repository.disconnectCalendar(chatId)
+                        status = repository.agent(chatId)
                     }
                 }
-                if (canManage) ActionRow(PhupIcons.Trash, "Remover do grupo", danger = true) { removing = true }
+                current.calendar -> ActionRow(PhupIcons.Clock, "Ligar minha agenda") { connecting = true }
             }
+            Text(
+                request.error ?: when {
+                    calendars.isNotEmpty() ->
+                        "Agendas ligadas: " + calendars.joinToString(", ") { if (it.id == myId) "a sua" else it.name.orEmpty() }
+                    current?.calendar == true -> "Com ela ligada, ${agent.callName} avisa o grupo dos seus compromissos."
+                    else -> "O Google Agenda ainda não está configurado no servidor do Phup."
+                },
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (request.error != null) PhupColors.Missed else PhupColors.Muted,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            )
         }
     }
     if (connecting) {
@@ -183,6 +205,36 @@ fun AgentSheet(repository: ChatRepository, chatId: String, agent: GroupMember, m
             action = "Continuar",
             onDismiss = { connecting = false },
         ) { browser.openUri(repository.calendarLink(chatId)) }
+    }
+}
+
+/** O que um agente faz e como falar com ele. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AgentSheet(repository: ChatRepository, chatId: String, agent: GroupMember, canManage: Boolean, onDismiss: () -> Unit) {
+    var removing by rememberSaveable { mutableStateOf(false) }
+    val status by produceState<AgentStatusDto?>(null, chatId) {
+        try {
+            value = repository.agent(chatId)
+        } catch (_: ApiException) {
+            // Sem a descrição, o resto ainda serve.
+        } catch (_: IOException) {
+        }
+    }
+    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = Color.White) {
+        Column(Modifier.navigationBarsPadding().padding(bottom = 8.dp)) {
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(agent.name, style = MaterialTheme.typography.titleLarge)
+                status?.let { Text(it.description, style = MaterialTheme.typography.bodyMedium) }
+                Text(
+                    "Para chamar, escreva @${agent.callName} no grupo. É uma inteligência artificial e pode errar. " +
+                        "Lê o que é escrito no grupo, mas não abre fotos, áudios nem arquivos.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = PhupColors.Muted,
+                )
+            }
+            if (canManage) ActionRow(PhupIcons.Trash, "Remover do grupo", danger = true) { removing = true }
+        }
     }
     if (removing) {
         ConfirmDialog(

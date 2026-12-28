@@ -471,6 +471,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                 above = {
                     if (sharing != null) SharingPill(sharing.until) { repository.stopSharing(chatId) }
                     if (scheduled.isNotEmpty()) ScheduledPill(scheduled) { showingScheduled = true }
+                    group?.agent?.takeIf { !group.left }?.let { MentionBar(it, draft) }
                     if (editing != null) QuoteBar("Editando mensagem", editing.editableText, "Cancelar edição") { editingId = null }
                     chat.messages.find { it.id == replyingTo }?.let { quoted ->
                         val author = if (quoted.mine) "Você" else quoted.author ?: chat.contact.name
