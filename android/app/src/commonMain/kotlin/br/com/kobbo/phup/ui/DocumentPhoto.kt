@@ -2,13 +2,14 @@ package br.com.kobbo.phup.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.data.LocalFile
 import br.com.kobbo.phup.data.diskDispatcher
 import br.com.kobbo.phup.media.DOCUMENT_SIDE
 import br.com.kobbo.phup.media.temporaryFolder
 import kotlinx.coroutines.withContext
 
-/** As fotos do documento, em uma pasta temporária do app. Elas só existem até o envio. */
+/** As fotos do documento e a selfie, em uma pasta temporária do app. Elas só existem até o envio. */
 class DocumentPhotos(private val folder: LocalFile) {
     fun keep(photo: LocalFile): String? {
         folder.makeFolders()
@@ -37,8 +38,17 @@ fun rememberDocumentPhotos(): DocumentPhotos {
 /** Tira ou escolhe uma foto, com mais detalhe que as das conversas, e entrega o caminho dela. */
 @Composable
 fun DocumentPhotoSheet(open: Boolean, photos: DocumentPhotos, onDismiss: () -> Unit, onPhoto: (String) -> Unit) {
+    PhotoSourceSheet(open, onDismiss, side = DOCUMENT_SIDE, onPhoto = rememberKeep(photos, onPhoto))
+}
+
+/** Tira a selfie na hora e entrega o caminho dela. */
+@Composable
+fun rememberSelfie(photos: DocumentPhotos, onPhoto: (String) -> Unit): () -> Unit = rememberTakeSelfie(rememberKeep(photos, onPhoto))
+
+@Composable
+private fun rememberKeep(photos: DocumentPhotos, onPhoto: (String) -> Unit): (FileDraft) -> Unit {
     val platform = rememberPlatform()
-    PhotoSourceSheet(open, onDismiss, side = DOCUMENT_SIDE) { draft ->
+    return { draft ->
         val path = photos.keep(LocalFile(draft.source))
         if (path != null) onPhoto(path) else platform.toast("Não foi possível guardar a foto")
     }

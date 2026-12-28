@@ -9,8 +9,8 @@ import android.net.Uri
 import android.provider.MediaStore
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.ActivityResultLauncher
 import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.compose.runtime.Composable
@@ -19,6 +19,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
@@ -28,6 +29,7 @@ import br.com.kobbo.phup.data.FileDraft
 import br.com.kobbo.phup.media.AudioRecorder
 import br.com.kobbo.phup.media.importPhoto
 import br.com.kobbo.phup.media.MAX_VIDEO_MS
+import br.com.kobbo.phup.media.PHOTO_SIDE
 import br.com.kobbo.phup.media.importPicture
 import br.com.kobbo.phup.media.importVideo
 import java.io.File
@@ -47,9 +49,6 @@ actual fun PhotoSourceSheet(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // O Android pode encerrar o app enquanto a câmera está aberta.
-    var shot by rememberSaveable { mutableStateOf<String?>(null) }
-    var recording by rememberSaveable { mutableStateOf<String?>(null) }
     var preparing by remember { mutableStateOf<Job?>(null) }
     var progress by remember { mutableFloatStateOf(0f) }
 
@@ -82,63 +81,86 @@ actual fun PhotoSourceSheet(
         if (uri == null) return@rememberLauncherForActivityResult
         if (onVideo != null && context.contentResolver.getType(uri).orEmpty().startsWith("video/")) useVideo(uri) else use(uri)
     }
-    val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { taken ->
-        val file = shot?.let(::File) ?: return@rememberLauncherForActivityResult
-        shot = null
-        if (taken) use(Uri.fromFile(file)) { file.delete() } else file.delete()
+    val shoot = rememberCamera(ActivityResultContracts.TakePicture(), ".jpg", "Este aparelho não tem câmera", "tirar fotos") { file ->
+        use(Uri.fromFile(file)) { file.delete() }
     }
-
-    val camcorder = rememberLauncherForActivityResult(RecordVideo) { taken ->
-        val file = recording?.let(::File) ?: return@rememberLauncherForActivityResult
-        recording = null
-        if (taken) useVideo(Uri.fromFile(file)) { file.delete() } else file.delete()
-    }
-
-    fun shoot() {
-        val folder = File(context.cacheDir, "camera").apply { mkdirs() }
-        val file = File.createTempFile("foto", ".jpg", folder)
-        shot = file.path
-        try {
-            camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.arquivos", file))
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, "Este aparelho não tem câmera", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    fun record() {
-        val folder = File(context.cacheDir, "camera").apply { mkdirs() }
-        val file = File.createTempFile("video", ".mp4", folder)
-        recording = file.path
-        try {
-            camcorder.launch(FileProvider.getUriForFile(context, "${context.packageName}.arquivos", file))
-        } catch (_: ActivityNotFoundException) {
-            Toast.makeText(context, "Este aparelho não grava vídeos", Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    // Por causa do vídeo nas chamadas, o Android passa a exigir a permissão até para abrir o app da câmera.
-    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) shoot() else Toast.makeText(context, "Para tirar fotos, libere a câmera nas configurações do Android.", Toast.LENGTH_LONG).show()
-    }
-    val videoPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
-        if (granted) record() else Toast.makeText(context, "Para gravar vídeos, libere a câmera nas configurações do Android.", Toast.LENGTH_LONG).show()
-    }
-    fun withCamera(request: ActivityResultLauncher<String>, action: () -> Unit) {
-        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
-            action()
-        } else {
-            request.launch(Manifest.permission.CAMERA)
-        }
+    val record = rememberCamera(RecordVideo, ".mp4", "Este aparelho não grava vídeos", "gravar vídeos") { file ->
+        useVideo(Uri.fromFile(file)) { file.delete() }
     }
 
     if (!open) return
     SourceSheet(
         onDismiss,
         onGallery = { gallery.launch(PickVisualMediaRequest(if (onVideo != null) PickVisualMedia.ImageAndVideo else PickVisualMedia.ImageOnly)) },
-        onCamera = { withCamera(permission, ::shoot) },
-        onRecord = if (onVideo != null) ({ withCamera(videoPermission, ::record) }) else null,
+        onCamera = shoot,
+        onRecord = record.takeIf { onVideo != null },
         onRemove, more,
     )
+}
+
+/** Abre o app da câmera, com a permissão pedida na primeira vez. [onTaken] recebe o arquivo e o apaga. */
+@Composable
+private fun rememberCamera(
+    contract: ActivityResultContract<Uri, Boolean>,
+    extension: String,
+    missing: String,
+    purpose: String,
+    onTaken: (File) -> Unit,
+): () -> Unit {
+    val context = LocalContext.current
+    // O Android pode encerrar o app enquanto a câmera está aberta.
+    var pending by rememberSaveable { mutableStateOf<String?>(null) }
+    val camera = rememberLauncherForActivityResult(contract) { taken ->
+        val file = pending?.let(::File) ?: return@rememberLauncherForActivityResult
+        pending = null
+        if (taken) onTaken(file) else file.delete()
+    }
+
+    fun open() {
+        val folder = File(context.cacheDir, "camera").apply { mkdirs() }
+        val file = File.createTempFile("camera", extension, folder)
+        pending = file.path
+        try {
+            camera.launch(FileProvider.getUriForFile(context, "${context.packageName}.arquivos", file))
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(context, missing, Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    // Por causa do vídeo nas chamadas, o Android passa a exigir a permissão até para abrir o app da câmera.
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) open() else Toast.makeText(context, "Para $purpose, libere a câmera nas configurações do Android.", Toast.LENGTH_LONG).show()
+    }
+    return {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+            open()
+        } else {
+            permission.launch(Manifest.permission.CAMERA)
+        }
+    }
+}
+
+@Composable
+actual fun rememberTakeSelfie(onPhoto: (FileDraft) -> Unit): () -> Unit {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val deliver by rememberUpdatedState(onPhoto)
+    return rememberCamera(TakeSelfie, ".jpg", "Este aparelho não tem câmera", "tirar a selfie") { file ->
+        scope.launch {
+            val photo = importPhoto(context, Uri.fromFile(file), PHOTO_SIDE)
+            file.delete()
+            if (photo != null) deliver(photo) else Toast.makeText(context, "Não foi possível abrir a foto", Toast.LENGTH_SHORT).show()
+        }
+    }
+}
+
+/** O Android não tem um pedido oficial da câmera da frente: cada app de câmera lê um destes, ou nenhum. */
+private object TakeSelfie : ActivityResultContracts.TakePicture() {
+    override fun createIntent(context: Context, input: Uri): Intent =
+        super.createIntent(context, input)
+            .putExtra("android.intent.extras.CAMERA_FACING", 1)
+            .putExtra("android.intent.extras.LENS_FACING_FRONT", 1)
+            .putExtra("android.intent.extra.USE_FRONT_CAMERA", true)
 }
 
 /** Abre o app da câmera já com o limite de tempo. */

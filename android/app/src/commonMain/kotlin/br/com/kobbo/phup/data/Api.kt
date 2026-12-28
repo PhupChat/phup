@@ -149,7 +149,7 @@ interface ChatApi {
 const val PAGE_SIZE = 50
 
 /** Versão dos termos que a tela de entrada pede para aceitar. */
-private const val TERMS = "2026-12-26"
+private const val TERMS = "2026-12-28"
 
 @Serializable
 private class ErrorBody(val code: String, val message: String)
@@ -167,7 +167,7 @@ class ReportBody(val userId: String, val chatId: String, val reason: ReportReaso
 class ReportedMessage(val text: String, val sentAt: Long)
 
 @Serializable
-private class DocumentBody(val front: Base64Bytes, val back: Base64Bytes? = null)
+private class DocumentBody(val front: Base64Bytes, val selfie: Base64Bytes, val back: Base64Bytes? = null)
 
 @Serializable
 private class WardBody(val code: String, val responsible: Boolean)
@@ -403,8 +403,8 @@ class HttpApi(private val baseUrl: String, private val http: Http, private val t
     override suspend fun guardian(): GuardianStatusDto = decode(call("GET", "/guardian"))
 
     /** A leitura demora, então espera tanto quanto um arquivo. */
-    override suspend fun sendDocument(front: ByteArray, back: ByteArray?) {
-        execute("POST", "/age", encode(DocumentBody(front, back)).encodeToByteArray(), JSON, slow = true)
+    override suspend fun sendDocument(front: ByteArray, back: ByteArray?, selfie: ByteArray) {
+        execute("POST", "/age", encode(DocumentBody(front, selfie, back)).encodeToByteArray(), JSON, slow = true)
     }
 
     override suspend fun guardianCode(): GuardianCodeDto = decode(call("POST", "/guardian/code", "{}"))

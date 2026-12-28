@@ -48,6 +48,7 @@ import platform.UIKit.UIGraphicsImageRendererFormatRangeStandard
 import platform.UIKit.UIImage
 import platform.UIKit.UIImageJPEGRepresentation
 import platform.UIKit.UIImagePickerController
+import platform.UIKit.UIImagePickerControllerCameraDevice
 import platform.UIKit.UIImagePickerControllerDelegateProtocol
 import platform.UIKit.UIImagePickerControllerMediaURL
 import platform.UIKit.UIImagePickerControllerOriginalImage
@@ -134,7 +135,10 @@ internal suspend fun chooseFromGallery(videos: Boolean = false, onVideo: () -> U
 
 internal fun hasCamera() = UIImagePickerController.isSourceTypeAvailable(UIImagePickerControllerSourceType.UIImagePickerControllerSourceTypeCamera)
 
-internal suspend fun takePhoto(): UIImage? = openCamera({ it[UIImagePickerControllerOriginalImage] as? UIImage })
+internal suspend fun takePhoto(selfie: Boolean = false): UIImage? = openCamera({ it[UIImagePickerControllerOriginalImage] as? UIImage }) {
+    val front = UIImagePickerControllerCameraDevice.UIImagePickerControllerCameraDeviceFront
+    if (selfie && UIImagePickerController.isCameraDeviceAvailable(front)) it.cameraDevice = front
+}
 
 /** O vídeo gravado, em uma pasta temporária. O iPhone pede o microfone na primeira vez. */
 internal suspend fun recordVideo(): LocalFile? = openCamera({ info -> (info[UIImagePickerControllerMediaURL] as? NSURL)?.path?.let(::LocalFile) }) {

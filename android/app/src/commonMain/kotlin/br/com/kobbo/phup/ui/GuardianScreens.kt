@@ -53,7 +53,9 @@ import br.com.kobbo.phup.data.title
 import br.com.kobbo.phup.media.rememberPhoto
 import kotlinx.coroutines.delay
 
-const val AGE_REASON = "Fotografe o seu RG ou a sua CNH. As fotos servem só para ler a data de nascimento, e o Phup não as guarda."
+const val AGE_REASON = 
+    "Fotografe o seu RG ou a sua CNH e tire uma selfie. As fotos servem só para ler a data de nascimento e " +
+        "comparar o seu rosto com o do documento, e o Phup não as guarda."
 
 /** O que acontece com o prazo, para quem ainda não confirmou a idade. */
 fun GuardianState.deadlineNote(): String? = when {
@@ -107,13 +109,14 @@ fun AgeScreen(guardianship: Guardianship, onBack: () -> Unit) {
     }
 }
 
-/** As fotos do documento e o envio. Com [onLater], dá para deixar para depois. */
+/** As fotos do documento, a selfie e o envio. Com [onLater], dá para deixar para depois. */
 @Composable
 fun DocumentForm(guardianship: Guardianship, onLater: (() -> Unit)?, onDone: () -> Unit) {
     val photos = rememberDocumentPhotos()
     val request = rememberRequest()
     var front by rememberSaveable { mutableStateOf<String?>(null) }
     var back by rememberSaveable { mutableStateOf<String?>(null) }
+    var selfie by rememberSaveable { mutableStateOf<String?>(null) }
     var choosing by rememberSaveable { mutableStateOf(false) }
     var choosingBack by rememberSaveable { mutableStateOf(false) }
 
@@ -121,7 +124,8 @@ fun DocumentForm(guardianship: Guardianship, onLater: (() -> Unit)?, onDone: () 
         // O Android pode ter limpado a pasta temporária; e uma foto esquecida aqui não deve ficar.
         front = front?.takeIf(photos::exists)
         back = back?.takeIf(photos::exists)
-        if (front == null && back == null) photos.clear()
+        selfie = selfie?.takeIf(photos::exists)
+        if (front == null && back == null && selfie == null) photos.clear()
     }
     DocumentPhotoSheet(choosing, photos, onDismiss = { choosing = false }) { path ->
         request.clearError()
@@ -133,24 +137,38 @@ fun DocumentForm(guardianship: Guardianship, onLater: (() -> Unit)?, onDone: () 
             front = path
         }
     }
+    val takeSelfie = rememberSelfie(photos) { path ->
+        request.clearError()
+        selfie?.let(photos::delete)
+        selfie = path
+    }
     fun choose(isBack: Boolean) {
         choosingBack = isBack
         choosing = true
     }
 
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        DocumentSide("Frente", front, Modifier.weight(1f), enabled = !request.busy) { choose(isBack = false) }
-        DocumentSide("Verso", back, Modifier.weight(1f), enabled = !request.busy) { choose(isBack = true) }
+        PhotoBox("Frente", front, Modifier.weight(1f), enabled = !request.busy) { choose(isBack = false) }
+        PhotoBox("Verso", back, Modifier.weight(1f), enabled = !request.busy) { choose(isBack = true) }
     }
     Text(
         "No RG, mande os dois lados. Use o documento original, em um lugar claro, sem reflexo e com todas as letras legíveis.",
         style = MaterialTheme.typography.bodyMedium,
         color = PhupColors.Muted,
     )
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+        PhotoBox("Selfie", selfie, Modifier.weight(1f), enabled = !request.busy, onClick = takeSelfie)
+        Text(
+            "Olhe de frente para a câmera, em um lugar claro, sem óculos escuros e sem mais ninguém na foto.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = PhupColors.Muted,
+            modifier = Modifier.weight(1f),
+        )
+    }
     Problem(request.error)
-    PhupButton("Enviar para conferir", enabled = front != null, busy = request.busy) {
+    PhupButton("Enviar para conferir", enabled = front != null && selfie != null, busy = request.busy) {
         request.run {
-            guardianship.sendDocument(photos.read(front ?: return@run), back?.let { photos.read(it) })
+            guardianship.sendDocument(photos.read(front ?: return@run), back?.let { photos.read(it) }, photos.read(selfie ?: return@run))
             photos.clear()
             onDone()
         }
@@ -165,7 +183,7 @@ fun DocumentForm(guardianship: Guardianship, onLater: (() -> Unit)?, onDone: () 
 }
 
 @Composable
-private fun DocumentSide(label: String, path: String?, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
+private fun PhotoBox(label: String, path: String?, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Box(
             Modifier
@@ -203,7 +221,7 @@ fun GuardianScreen(guardianship: Guardianship, onBack: () -> Unit, onAge: () -> 
             }
             !current.status.verified -> GuardianCard {
                 Text(
-                    "Confirme a sua idade com um documento. Com 18 anos ou mais, você também pode ser guardião de um adolescente e aprovar com quem ele conversa.",
+                    "Confirme a sua idade com um documento e uma selfie. Com 18 anos ou mais, você também pode ser guardião de um adolescente e aprovar com quem ele conversa.",
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 if (current.needsDocument) {

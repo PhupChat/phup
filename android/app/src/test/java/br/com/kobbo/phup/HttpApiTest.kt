@@ -78,10 +78,10 @@ class HttpApiTest {
         server.enqueue(MockResponse().setBody("""[{"id":"p","status":"pending","created_at":1,"group":false,"people":[{"id":"b","username":"beto","name":"Beto"}],"asked_by":null}]"""))
         val api = HttpApi(server.url("/").toString().trimEnd('/'), OkHttpTransport(OkHttpClient()), "token")
         runBlocking {
-            api.sendDocument(byteArrayOf(1, 2, 3), null)
+            api.sendDocument(byteArrayOf(1, 2, 3), null, byteArrayOf(4))
             val sent = server.takeRequest()
             assertEquals("/v1/age", sent.path)
-            assertEquals("""{"front":"AQID"}""", sent.body.readUtf8())
+            assertEquals("""{"front":"AQID","selfie":"BA=="}""", sent.body.readUtf8())
             assertEquals("Marta", api.guardian().guardian?.name)
             assertTrue(api.approvals("l").single().pending)
         }

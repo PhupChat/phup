@@ -1,13 +1,9 @@
-//! Idade, lida de um documento pela Didit.
+//! Idade, lida de um documento, e a selfie que mostra que ele é da própria pessoa.
 //!
-//! As fotos só passam por aqui a caminho da leitura: não são gravadas nem vão para o log, e a
-//! Didit recebe o pedido de não guardá-las. Da resposta, fica só a data de nascimento.
+//! As fotos só passam por aqui a caminho da conferência, em [`crate::didit`]: não são gravadas
+//! nem vão para o log. Da resposta, fica só a data de nascimento.
 
-use std::time::Duration;
-
-use anyhow::{Context, anyhow, bail};
 use axum::{Json, extract::State, http::StatusCode};
-use reqwest::multipart::{Form, Part};
 use serde::Deserialize;
 use sqlx::{PgConnection, PgPool};
 use uuid::Uuid;
@@ -20,11 +16,10 @@ use crate::{
     keys::Blob,
 };
 
-pub const URL: &str = "https://verification.didit.me";
 /// Uma foto de celular reduzida fica bem abaixo disso.
 const MAX_IMAGE: usize = 5 * 1024 * 1024;
-/// As duas fotos em base64, com folga.
-pub const MAX_BODY: usize = 14 * 1024 * 1024;
+/// As três fotos em base64, com folga.
+pub const MAX_BODY: usize = 21 * 1024 * 1024;
 const CHECKS_PER_DAY: i64 = 5;
 /// Idade mínima dos termos de uso.
 const MIN_YEARS: i32 = 13;
@@ -33,119 +28,40 @@ pub const HOURS: i32 = 72;
 /// Prazo de quem já usava o Phup quando a leitura foi ligada.
 const DAYS_FOR_OLD: i32 = 30;
 
-#[derive(Clone)]
-pub struct Reader {
-    http: reqwest::Client,
-    url: String,
-    key: String,
+/// As fotos de um pedido. Vivem só na memória, até a resposta.
+pub struct Photos {
+    pub front: Vec<u8>,
+    pub back: Option<Vec<u8>>,
+    pub selfie: Vec<u8>,
 }
 
-/// O que interessa do documento. Nome, número e fotos são descartados.
+/// O que interessa da conferência. Nome, número, fotos e semelhança do rosto são descartados.
 #[derive(Debug, PartialEq)]
 pub enum Reading {
     /// Data de nascimento, no formato AAAA-MM-DD.
     Accepted(String),
-    /// Os motivos, com os códigos da Didit.
-    Refused(Vec<String>),
+    Refused(Refusal),
 }
 
-#[derive(Deserialize)]
-struct Answer {
-    id_verification: Document,
+/// Por que a conferência recusou, sem depender de quem lê o documento.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Refusal {
+    Expired,
+    /// Uma tela, cópia ou impressão.
+    NotOriginal,
+    Unreadable,
+    /// O lado com a foto não veio, ou o rosto nela não aparece.
+    NoPortrait,
+    Document,
+    NoFace,
+    ManyFaces,
+    /// Uma foto de outra foto, de uma tela ou de uma máscara.
+    NotLive,
+    /// O rosto da selfie não é o do documento.
+    OtherPerson,
 }
 
-#[derive(Deserialize)]
-struct Document {
-    status: String,
-    date_of_birth: Option<String>,
-    first_name: Option<String>,
-    last_name: Option<String>,
-    full_name: Option<String>,
-    #[serde(default)]
-    warnings: Vec<Warning>,
-}
-
-#[derive(Deserialize)]
-struct Warning {
-    risk: String,
-    log_type: Option<String>,
-}
-
-impl Reader {
-    pub fn new(url: String, key: String) -> anyhow::Result<Self> {
-        Ok(Self {
-            http: reqwest::Client::builder()
-                .timeout(Duration::from_secs(60))
-                .build()?,
-            url,
-            key,
-        })
-    }
-
-    pub async fn read(&self, front: Vec<u8>, back: Option<Vec<u8>>) -> anyhow::Result<Reading> {
-        let mut form = Form::new()
-            // Sem isto, a Didit guarda as fotos.
-            .text("save_api_request", "false")
-            .text("perform_document_liveness", "true")
-            .part("front_image", image(front)?);
-        if let Some(back) = back {
-            form = form.part("back_image", image(back)?);
-        }
-        let response = self
-            .http
-            .post(format!("{}/v3/id-verification/", self.url))
-            .header("x-api-key", &self.key)
-            .multipart(form)
-            .send()
-            .await?;
-        let status = response.status();
-        if status == StatusCode::BAD_REQUEST {
-            // O corpo do erro só tem o motivo, sem dados do documento.
-            let text = response.text().await?;
-            if text.contains("COULD_NOT_RECOGNIZE_DOCUMENT") {
-                return Ok(Reading::Refused(vec![
-                    "COULD_NOT_RECOGNIZE_DOCUMENT".into(),
-                ]));
-            }
-            bail!("a Didit recusou o pedido: {text}");
-        }
-        if !status.is_success() {
-            bail!("a Didit respondeu {status}: confira a chave e o crédito");
-        }
-        let document = response
-            .json::<Answer>()
-            .await
-            .context("resposta inesperada da Didit")?
-            .id_verification;
-        // No sandbox, qualquer foto é aprovada como um adulto fictício.
-        if [
-            &document.first_name,
-            &document.last_name,
-            &document.full_name,
-        ]
-        .into_iter()
-        .flatten()
-        .any(|name| name.to_lowercase().contains("sandbox"))
-        {
-            bail!("DIDIT_API_KEY é do sandbox, que aprova qualquer documento: use a de produção");
-        }
-        if document.status != "Approved" {
-            let reasons = document
-                .warnings
-                .into_iter()
-                .filter(|w| w.log_type.as_deref().is_none_or(|kind| kind == "error"))
-                .map(|w| w.risk);
-            return Ok(Reading::Refused(reasons.collect()));
-        }
-        let birth = document
-            .date_of_birth
-            .filter(|date| is_date(date))
-            .ok_or_else(|| anyhow!("documento aprovado sem data de nascimento"))?;
-        Ok(Reading::Accepted(birth))
-    }
-}
-
-fn is_date(text: &str) -> bool {
+pub fn is_date(text: &str) -> bool {
     text.len() == 10
         && text.bytes().enumerate().all(|(i, b)| match i {
             4 | 7 => b == b'-',
@@ -153,71 +69,82 @@ fn is_date(text: &str) -> bool {
         })
 }
 
-fn kind(data: &[u8]) -> Option<(&'static str, &'static str)> {
+/// O tipo e a extensão, se for uma foto que aceitamos.
+pub fn kind(data: &[u8]) -> Option<(&'static str, &'static str)> {
     if data.starts_with(b"\xFF\xD8\xFF") {
-        Some(("image/jpeg", "documento.jpg"))
+        Some(("image/jpeg", "jpg"))
     } else if data.starts_with(b"\x89PNG\r\n\x1a\n") {
-        Some(("image/png", "documento.png"))
+        Some(("image/png", "png"))
     } else {
         None
     }
 }
 
-fn image(data: Vec<u8>) -> anyhow::Result<Part> {
-    let (mime, name) = kind(&data).context("a foto precisa ser JPEG ou PNG")?;
-    Ok(Part::bytes(data).file_name(name).mime_str(mime)?)
-}
-
-fn refusal(reasons: &[String]) -> Error {
-    let has = |codes: &[&str]| reasons.iter().any(|r| codes.contains(&r.as_str()));
-    if has(&["DOCUMENT_EXPIRED"]) {
-        Error::invalid(
+fn refusal(why: Refusal) -> Error {
+    let (code, text) = match why {
+        Refusal::Expired => (
             "document_expired",
             "Este documento está vencido. Envie outro que esteja válido.",
-        )
-    } else if has(&[
-        "SCREEN_CAPTURE_DETECTED",
-        "PRINTED_COPY_DETECTED",
-        "PUBLIC_DOCUMENT_IMAGE_DETECTED",
-    ]) {
-        Error::invalid(
+        ),
+        Refusal::NotOriginal => (
             "document_not_original",
             "Fotografe o documento original, não uma tela, cópia ou impressão.",
-        )
-    } else if has(&[
-        "COULD_NOT_RECOGNIZE_DOCUMENT",
-        "NAME_NOT_DETECTED",
-        "DATE_OF_BIRTH_NOT_DETECTED",
-        "DOCUMENT_NUMBER_NOT_DETECTED",
-        "CRITICAL_FIELD_OCCLUSION_DETECTED",
-    ]) {
-        Error::invalid(
+        ),
+        Refusal::Unreadable => (
             "document_unreadable",
             "Não conseguimos ler o documento. Tire outra foto, com boa luz e os quatro cantos aparecendo.",
-        )
-    } else {
-        Error::invalid(
+        ),
+        Refusal::NoPortrait => (
+            "document_no_portrait",
+            "Não achamos o seu rosto no documento. Mande também o lado que tem a sua foto, sem reflexo.",
+        ),
+        Refusal::Document => (
             "document_refused",
             "Não conseguimos confirmar este documento. Tente outra foto ou outro documento.",
-        )
-    }
+        ),
+        Refusal::NoFace => (
+            "selfie_no_face",
+            "Não achamos o seu rosto na selfie. Tire outra, de frente e em um lugar claro.",
+        ),
+        Refusal::ManyFaces => (
+            "selfie_many_faces",
+            "Só você pode aparecer na selfie. Tire outra, sem mais ninguém.",
+        ),
+        Refusal::NotLive => (
+            "selfie_not_live",
+            "Não conseguimos confirmar a selfie. Tire outra na hora, de frente, em um lugar claro e sem óculos escuros.",
+        ),
+        Refusal::OtherPerson => (
+            "selfie_mismatch",
+            "O rosto da selfie não parece o do documento. Tire outra selfie ou use um documento com uma foto mais recente.",
+        ),
+    };
+    Error::invalid(code, text)
 }
 
 #[derive(Deserialize)]
-pub struct Photos {
+pub struct Body {
     front: Blob,
     back: Option<Blob>,
+    /// Só falta nos apps de antes da selfie.
+    selfie: Option<Blob>,
 }
 
 pub async fn check(
     State(app): State<App>,
     session: Session,
-    Json(body): Json<Photos>,
+    Json(body): Json<Body>,
 ) -> Result<StatusCode> {
     let reader = app.documents.as_ref().ok_or_else(|| {
         Error::not_found("documents_off", "A leitura de documentos não está ligada.")
     })?;
-    if [Some(&body.front), body.back.as_ref()]
+    let selfie = body.selfie.ok_or_else(|| {
+        Error::invalid(
+            "selfie_required",
+            "Agora também pedimos uma selfie. Atualize o Phup e tente de novo.",
+        )
+    })?;
+    if [Some(&body.front), body.back.as_ref(), Some(&selfie)]
         .into_iter()
         .flatten()
         .any(|photo| photo.0.len() > MAX_IMAGE || kind(&photo.0).is_none())
@@ -227,8 +154,13 @@ pub async fn check(
             "Envie fotos em JPEG ou PNG, de até 5 MB.",
         ));
     }
+    let photos = Photos {
+        front: body.front.0,
+        back: body.back.map(|b| b.0),
+        selfie: selfie.0,
+    };
     let attempt = start(&app, session.user_id).await?;
-    let reading = match reader.read(body.front.0, body.back.map(|b| b.0)).await {
+    let reading = match reader.read(photos).await {
         Ok(reading) => reading,
         Err(error) => {
             // A falha não é da pessoa, então não conta como tentativa.
@@ -236,17 +168,17 @@ pub async fn check(
                 .bind(attempt)
                 .execute(&app.db)
                 .await?;
-            tracing::error!("falha ao ler um documento: {error:?}");
+            tracing::error!("falha ao conferir um documento: {error:?}");
             return Err(Error::Client(
                 StatusCode::BAD_GATEWAY,
                 "documents_failed",
-                "Não conseguimos ler o documento agora. Tente de novo em alguns minutos.",
+                "Não conseguimos conferir as fotos agora. Tente de novo em alguns minutos.",
             ));
         }
     };
     let birth = match reading {
         Reading::Accepted(birth) => birth,
-        Reading::Refused(reasons) => return Err(refusal(&reasons)),
+        Reading::Refused(why) => return Err(refusal(why)),
     };
     let saved = sqlx::query(
         "UPDATE users SET birth_date = $2::text::date, birth_checked_at = now()
@@ -336,7 +268,7 @@ pub async fn check_deadline(db: &mut PgConnection, user: Uuid) -> Result<()> {
     if late {
         return Err(Error::conflict(
             "age_required",
-            "O prazo para confirmar a sua idade acabou. Atualize o Phup e envie o documento em Você, Idade e guardião.",
+            "O prazo para confirmar a sua idade acabou. Atualize o Phup e envie o documento e a selfie em Você, Idade e guardião.",
         ));
     }
     Ok(())
