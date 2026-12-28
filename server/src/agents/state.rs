@@ -60,6 +60,21 @@ pub struct Said {
     pub name: String,
     pub at: i64,
     pub text: String,
+    /// O id da mensagem a que esta responde.
+    #[serde(default)]
+    pub reply: Option<String>,
+    #[serde(default)]
+    pub photo: Option<Photo>,
+}
+
+/// Onde está uma foto e a chave que a abre. A foto em si não fica na memória do agente.
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct Photo {
+    pub id: Uuid,
+    /// Em base64, como veio na mensagem.
+    pub key: String,
+    /// O modelo já a viu.
+    pub seen: bool,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -107,6 +122,9 @@ pub struct Pending {
 #[derive(Default, Deserialize, Serialize)]
 pub struct Memory {
     pub introduced: bool,
+    /// O grupo já sabe que ele vê fotos. Antes disso, nenhuma é aberta.
+    #[serde(default)]
+    pub told_photos: bool,
     /// Último envelope já lido.
     pub synced: i64,
     pub title: String,

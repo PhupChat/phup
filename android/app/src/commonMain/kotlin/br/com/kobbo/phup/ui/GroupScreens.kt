@@ -253,7 +253,7 @@ fun GroupInfoScreen(
             }
             Text(
                 if (group.agent != null) {
-                    "Este grupo tem um agente de IA, que lê o que é escrito enquanto estiver aqui. Para isso, as mensagens passam pelo " +
+                    "Este grupo tem um agente de IA, que lê o que é escrito e pode ver as fotos enquanto estiver aqui. Para isso, elas passam pelo " +
                         "servidor do Phup e pela Vultr, que roda a IA. Sem ele, só as pessoas do grupo conseguem ler."
                 } else {
                     "As mensagens são criptografadas de ponta a ponta. Quem entra não vê o que veio antes, " +
