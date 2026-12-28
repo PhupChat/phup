@@ -23,7 +23,7 @@ export function SystemPage() {
       <Card>
         <CardHeader>
           <CardTitle>Serviços</CardTitle>
-          <CardDescription>Mostra se cada um está configurado no servidor, não se está respondendo.</CardDescription>
+          <CardDescription>Mostra se cada um está configurado no servidor, não se está respondendo. Isso fica em Monitoria.</CardDescription>
         </CardHeader>
         <CardContent>
           <ul className="flex flex-col gap-4">

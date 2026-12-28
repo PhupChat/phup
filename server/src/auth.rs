@@ -14,6 +14,7 @@ use uuid::Uuid;
 use crate::{
     App, accounts, age, chats,
     error::{Error, Result},
+    monitor,
     users::User,
 };
 
@@ -72,7 +73,12 @@ pub async fn request_code(
         .map(|(_, code)| code.clone());
     let sent_by_mail = review.is_none();
     let code = issue_code(&app, &email, &ip, review).await?;
-    if sent_by_mail && let Err(error) = app.mailer.send_code(&email, &code).await {
+    if sent_by_mail
+        && let Err(error) = app
+            .monitor
+            .watch(monitor::Service::Mail, app.mailer.send_code(&email, &code))
+            .await
+    {
         tracing::error!("falha ao enviar o código: {error:?}");
         return Err(Error::Client(
             StatusCode::BAD_GATEWAY,

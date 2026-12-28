@@ -17,6 +17,7 @@ pub mod hub;
 pub mod keys;
 pub mod mail;
 pub mod moments;
+pub mod monitor;
 pub mod panel;
 pub mod positions;
 pub mod push;
@@ -32,6 +33,7 @@ use std::{
 use axum::{
     Router,
     extract::{DefaultBodyLimit, State},
+    middleware,
     routing::{delete, get, post, put},
 };
 use sqlx::PgPool;
@@ -61,9 +63,11 @@ pub struct App {
     /// As páginas do Phup no navegador.
     pub site: Arc<panel::Panel>,
     pub started: Instant,
+    pub monitor: monitor::Monitor,
 }
 
 pub fn router(app: App) -> Router {
+    let track = middleware::from_fn_with_state(app.monitor.clone(), monitor::track);
     Router::new()
         .route("/health", get(health))
         .route("/", get(web::home))
@@ -175,6 +179,7 @@ pub fn router(app: App) -> Router {
         .route("/admin/{*path}", get(panel::file))
         .nest("/v1/admin", admin::router())
         .layer(DefaultBodyLimit::max(320 * 1024))
+        .layer(track)
         .with_state(app)
 }
 

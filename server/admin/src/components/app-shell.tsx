@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { FlagIcon, HistoryIcon, LayoutDashboardIcon, LogOutIcon, MoonIcon, ServerIcon, SunIcon, UsersIcon } from "lucide-react"
+import { ActivityIcon, FlagIcon, HistoryIcon, LayoutDashboardIcon, LogOutIcon, MoonIcon, ServerIcon, SunIcon, UsersIcon } from "lucide-react"
 import { useEffect, type ReactNode } from "react"
 import { Link, useLocation } from "react-router"
 import { toast } from "sonner"
@@ -29,12 +29,12 @@ const links = [
   { path: "/", label: "Visão geral", icon: LayoutDashboardIcon },
   { path: "/denuncias", label: "Denúncias", icon: FlagIcon },
   { path: "/contas", label: "Contas", icon: UsersIcon },
+  { path: "/monitoria", label: "Monitoria", icon: ActivityIcon },
   { path: "/registro", label: "Registro", icon: HistoryIcon },
   { path: "/sistema", label: "Sistema", icon: ServerIcon },
 ]
 
-export const useOverview = () =>
-  useQuery({ queryKey: ["overview"], queryFn: () => get<Overview>("/overview"), refetchInterval: 60_000 })
+export const useOverview = () => useQuery({ queryKey: ["overview"], queryFn: () => get<Overview>("/overview"), refetchInterval: 60_000 })
 
 export function AppShell({ email, children }: { email: string; children: ReactNode }) {
   const { pathname } = useLocation()
@@ -69,7 +69,11 @@ function ThemeButton() {
 
 function Navigation({ email, active }: { email: string; active?: string }) {
   const { setOpenMobile } = useSidebar()
-  const open = useOverview().data?.totals.reports_open ?? 0
+  const overview = useOverview().data
+  const badges: Record<string, [number, string]> = {
+    "/denuncias": [overview?.totals.reports_open ?? 0, "abertas"],
+    "/monitoria": [overview?.alerts ?? 0, "pedem atenção"],
+  }
   const client = useQueryClient()
   const leave = async () => {
     try {
@@ -92,21 +96,24 @@ function Navigation({ email, active }: { email: string; active?: string }) {
         <SidebarGroup>
           <SidebarGroupContent>
             <SidebarMenu>
-              {links.map((link) => (
-                <SidebarMenuItem key={link.path}>
-                  <SidebarMenuButton asChild isActive={active === link.path} className="h-10">
-                    <Link to={link.path} onClick={() => setOpenMobile(false)} aria-current={active === link.path ? "page" : undefined}>
-                      <link.icon />
-                      <span>{link.label}</span>
-                    </Link>
-                  </SidebarMenuButton>
-                  {link.path === "/denuncias" && open > 0 && (
-                    <SidebarMenuBadge className="top-2.5" aria-label={`${open} abertas`}>
-                      {open}
-                    </SidebarMenuBadge>
-                  )}
-                </SidebarMenuItem>
-              ))}
+              {links.map((link) => {
+                const [count, meaning] = badges[link.path] ?? [0, ""]
+                return (
+                  <SidebarMenuItem key={link.path}>
+                    <SidebarMenuButton asChild isActive={active === link.path} className="h-10">
+                      <Link to={link.path} onClick={() => setOpenMobile(false)} aria-current={active === link.path ? "page" : undefined}>
+                        <link.icon />
+                        <span>{link.label}</span>
+                      </Link>
+                    </SidebarMenuButton>
+                    {count > 0 && (
+                      <SidebarMenuBadge className="top-2.5" aria-label={`${count} ${meaning}`}>
+                        {count}
+                      </SidebarMenuBadge>
+                    )}
+                  </SidebarMenuItem>
+                )
+              })}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

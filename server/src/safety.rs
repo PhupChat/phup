@@ -13,6 +13,7 @@ use crate::{
     App,
     auth::Session,
     error::{Error, Result},
+    monitor,
     users::User,
 };
 
@@ -227,7 +228,14 @@ pub async fn report(
     let subject = format!("Denúncia no Phup: {}", body.reason.label());
     // A denúncia já está guardada: uma falha no e-mail não pode parecer uma falha para quem denuncia.
     tokio::spawn(async move {
-        if let Err(error) = app.mailer.send_report(&subject, &text).await {
+        if let Err(error) = app
+            .monitor
+            .watch(
+                monitor::Service::Mail,
+                app.mailer.send_report(&subject, &text),
+            )
+            .await
+        {
             tracing::error!("falha ao enviar a denúncia {id} por e-mail: {error:?}");
         }
     });

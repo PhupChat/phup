@@ -78,6 +78,8 @@ export type Overview = {
   online: number
   days: { day: string; signups: number; active: number | null }[]
   reasons: { reason: string; total: number }[]
+  /** Quantos problemas a monitoria vê agora. */
+  alerts: number
 }
 
 export type Account = {
@@ -167,4 +169,46 @@ export type System = {
   uptime: number
   admins: string[]
   services: { notifications: boolean; calls: boolean; gifs: boolean; review: boolean }
+}
+
+export type ServiceName = "mail" | "firebase" | "apple" | "turn" | "documents" | "model" | "search" | "calendar" | "rates"
+
+export type MonitorAlert =
+  | { kind: "disk" | "memory" | "cpu"; percent: number }
+  | { kind: "database"; ms: number }
+  | { kind: "requests"; failed: number; total: number }
+  | { kind: "service"; name: ServiceName; failures: number }
+
+/** As durações são o limite de cima da faixa, em milissegundos. */
+export type Calls = { total: number; refused: number; failed: number; typical: number | null; slow: number | null }
+
+export type Monitor = {
+  since: number | null
+  step: number
+  uptime: number
+  available: number | null
+  alerts: MonitorAlert[]
+  latest: {
+    online: number
+    db_ms: number
+    db_busy: number
+    cpu: number | null
+    memory_used: number | null
+    memory_total: number | null
+    process_memory: number | null
+    disk_used: number | null
+    disk_total: number | null
+  } | null
+  requests: Calls
+  series: {
+    at: number
+    total: number
+    failed: number
+    slow: number | null
+    sample: { online: number | null; db_ms: number | null; cpu: number | null; memory: number | null }
+  }[]
+  routes: (Calls & { name: string })[]
+  services: (Calls & { name: ServiceName; down: boolean })[]
+  gaps: { from: number; to: number }[]
+  problems: { id: string; level: "error" | "warn"; source: string; place: string; message: string; total: number; first_at: number; last_at: number }[]
 }

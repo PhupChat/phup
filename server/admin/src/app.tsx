@@ -12,8 +12,9 @@ import { LoginPage } from "@/pages/login"
 import { ReportsPage } from "@/pages/reports"
 import { SystemPage } from "@/pages/system"
 
-// Os gráficos são a parte mais pesada, e só esta tela os usa.
+// Os gráficos são a parte mais pesada, e só estas telas os usam.
 const OverviewPage = lazy(() => import("@/pages/overview").then((page) => ({ default: page.OverviewPage })))
+const MonitorPage = lazy(() => import("@/pages/monitor").then((page) => ({ default: page.MonitorPage })))
 
 export function App() {
   const client = useQueryClient()
@@ -65,6 +66,14 @@ export function App() {
         />
         <Route path="denuncias/:id?" element={<ReportsPage />} />
         <Route path="contas/:id?" element={<AccountsPage />} />
+        <Route
+          path="monitoria"
+          element={
+            <Suspense fallback={<Loading />}>
+              <MonitorPage />
+            </Suspense>
+          }
+        />
         <Route path="registro" element={<LogPage />} />
         <Route path="sistema" element={<SystemPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

@@ -5,18 +5,30 @@ use std::{
 
 use anyhow::Context;
 use phup_server::{
-    App, accounts, admin, age, agents, browsers, config::Config, didit, files, hub::Hub,
-    mail::Mailer, moments, panel::Panel, positions, push, router, safety,
+    App, accounts, admin, age, agents, browsers,
+    config::Config,
+    didit, files,
+    hub::Hub,
+    mail::Mailer,
+    moments,
+    monitor::{self, Monitor},
+    panel::Panel,
+    positions, push, router, safety,
 };
 use sqlx::postgres::PgPoolOptions;
 use tokio::{net::TcpListener, signal::unix};
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::{EnvFilter, layer::SubscriberExt, util::SubscriberInitExt};
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+    let monitor = Monitor::default();
+    tracing_subscriber::registry()
+        .with(EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .with(tracing_subscriber::fmt::layer())
+        .with(monitor.clone())
         .init();
+    // Uma quebra só iria para a saída do processo: assim, aparece também na monitoria.
+    std::panic::set_hook(Box::new(|info| tracing::error!("{info}")));
     let config = Config::from_env()?;
     let db = PgPoolOptions::new()
         .max_connections(10)
@@ -63,6 +75,9 @@ async fn main() -> anyhow::Result<()> {
             if let Err(error) = admin::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar dados antigos do painel: {error:?}");
             }
+            if let Err(error) = monitor::delete_expired(&cleaner).await {
+                tracing::warn!("falha ao apagar a monitoria antiga: {error:?}");
+            }
             if let Err(error) = positions::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar posições vencidas: {error:?}");
             }
@@ -108,6 +123,7 @@ async fn main() -> anyhow::Result<()> {
         panel: panel.into(),
         site: site.into(),
         started: Instant::now(),
+        monitor,
         db,
         mailer: Mailer::new(config.mail)?,
         hub: Hub::default(),
@@ -126,6 +142,7 @@ async fn main() -> anyhow::Result<()> {
     };
     // Mesmo desligados, eles recebem as mensagens: sem isso, elas nunca sairiam da fila.
     tokio::spawn(agents::worker::run(app.clone()));
+    tokio::spawn(monitor::run(app.clone()));
     let listener = TcpListener::bind(("0.0.0.0", config.port)).await?;
     tracing::info!("Phup ouvindo na porta {}", config.port);
     let service = router(app).into_make_service_with_connect_info::<SocketAddr>();

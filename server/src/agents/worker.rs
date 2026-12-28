@@ -26,7 +26,9 @@ use super::{
     state::{Memory, Note, Outgoing, Pending, Photo, Reminder, Said, State},
     web::Web,
 };
-use crate::{App, auth::Session, chats, error::Error, files, guardian, hub::Event, keys::Blob};
+use crate::{
+    App, auth::Session, chats, error::Error, files, guardian, hub::Event, keys::Blob, monitor,
+};
 
 /// Quantos agentes trabalham ao mesmo tempo.
 const WORKERS: usize = 6;
@@ -777,7 +779,12 @@ impl<'a> Agent<'a> {
             self.memory().calls += 1;
             // Também renova a trava, que precisa durar mais que o pedido.
             self.save().await?;
-            let reply = match mind.ask(&messages, &tools).await {
+            let reply = match self
+                .app
+                .monitor
+                .watch(monitor::Service::Model, mind.ask(&messages, &tools))
+                .await
+            {
                 Err(error)
                     if !images.is_empty()
                         && (error.downcast_ref::<Refused>())
@@ -1176,7 +1183,15 @@ Conversa recente, da mais antiga para a mais nova:
                     return "Erro: as pesquisas de hoje acabaram. Diga isso se fizer falta.".into();
                 }
                 self.memory().searches += 1;
-                match web.search(&self.app.agents.http, &input.busca).await {
+                match self
+                    .app
+                    .monitor
+                    .watch(
+                        monitor::Service::Search,
+                        web.search(&self.app.agents.http, &input.busca),
+                    )
+                    .await
+                {
                     Ok(pages) => pages,
                     Err(error) => {
                         tracing::warn!("a pesquisa na internet falhou: {error}");
@@ -1184,7 +1199,15 @@ Conversa recente, da mais antiga para a mais nova:
                     }
                 }
             }
-            "indices" => match rates::latest(&self.app.agents.http, &self.app.agents.rates).await {
+            "indices" => match self
+                .app
+                .monitor
+                .watch(
+                    monitor::Service::Rates,
+                    rates::latest(&self.app.agents.http, &self.app.agents.rates),
+                )
+                .await
+            {
                 Ok(rates) => rates,
                 Err(error) => {
                     tracing::warn!("o Banco Central não respondeu: {error}");

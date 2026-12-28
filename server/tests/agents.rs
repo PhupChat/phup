@@ -175,6 +175,7 @@ impl World {
             panel: Arc::default(),
             site: Arc::default(),
             started: Instant::now(),
+            monitor: Default::default(),
         };
         let url = serve(router(app.clone())).await;
         // Meio-dia, para o silêncio da noite não mudar o resultado conforme a hora do teste.

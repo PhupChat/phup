@@ -12,7 +12,9 @@ use phup_server::{
     didit, files,
     hub::Hub,
     mail::Mailer,
-    moments, positions,
+    moments,
+    monitor::{self, Monitor, Service},
+    positions,
     push::{Apns, ApnsKey, Fcm, Outcome, Pusher},
     router,
 };
@@ -27,6 +29,7 @@ use uuid::Uuid;
 
 struct Server {
     db: PgPool,
+    monitor: Monitor,
     host: String,
     http: reqwest::Client,
     mails: Arc<Mutex<Vec<(String, String)>>>,
@@ -42,7 +45,9 @@ impl Server {
     async fn start(db: PgPool) -> Self {
         let mails = Arc::default();
         let pushes = Arc::default();
+        let monitor = Monitor::default();
         let app = App {
+            monitor: monitor.clone(),
             db: db.clone(),
             mailer: Mailer::Memory(Arc::clone(&mails)),
             hub: Hub::default(),
@@ -73,6 +78,7 @@ impl Server {
         let http = reqwest::Client::builder().no_proxy().build().unwrap();
         Self {
             db,
+            monitor,
             host,
             http,
             mails,
@@ -1542,6 +1548,7 @@ async fn painel_so_abre_para_quem_administra(db: PgPool) {
         "/admin/reports",
         "/admin/log",
         "/admin/system",
+        "/admin/monitor",
     ];
     for path in paths {
         // A sessão do app não vale aqui.
@@ -2587,4 +2594,185 @@ async fn navegador_no_iphone_nao_mostra_aviso_e_ha_limite(db: PgPool) {
     // O mesmo código não serve duas vezes.
     let (status, _) = server.call(Method::PUT, &path, &ana.token, body).await;
     assert_eq!(status, 404);
+}
+
+#[sqlx::test]
+async fn monitoria_soma_sem_dizer_de_quem(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let ana = server.person("ana").await;
+    let beto = server.person("beto").await;
+    let chat = server.chat(&ana, "beto").await;
+    let read = format!("/chats/{chat}/messages");
+    server.get(&read, &ana.token).await;
+    assert_eq!(
+        server
+            .call(Method::GET, &read, "errado", Value::Null)
+            .await
+            .0,
+        401
+    );
+    server
+        .call(Method::GET, "/ana-maria", "", Value::Null)
+        .await;
+    // Pela conexão aberta, uma mensagem recusada também conta.
+    let mut socket = server.socket(&ana).await;
+    let mut command = message(9, "oi");
+    command["type"] = "send".into();
+    command["request_id"] = 1.into();
+    command["chat_id"] = chat.as_str().into();
+    let command = Frame::Text(command.to_string().into());
+    socket.0.send(command).await.unwrap();
+    assert_eq!(socket.next().await.unwrap()["type"], "refused");
+
+    let boss = Boss::enter(&server).await;
+    let page = boss.get("/monitor?period=hour").await;
+    let route = |name: &str| {
+        let routes = page["routes"].as_array().unwrap();
+        let found = routes.iter().find(|route| route["name"] == name);
+        found
+            .unwrap_or_else(|| panic!("{name}: {routes:?}"))
+            .clone()
+    };
+    let messages = route("GET /v1/chats/{id}/messages");
+    assert_eq!(
+        (&messages["total"], &messages["refused"]),
+        (&json!(2), &json!(1))
+    );
+    assert!(messages["slow"].as_u64().unwrap() >= messages["typical"].as_u64().unwrap());
+    assert_eq!(route("GET endereço que não existe")["refused"], 1);
+    assert_eq!(route("Mensagem pela conexão aberta")["refused"], 1);
+    assert_eq!(page["services"][0]["name"], "mail");
+    assert_eq!(page["services"][0]["failed"], 0);
+    assert_eq!(page["alerts"], json!([]));
+
+    // Nem os números nem os textos guardados levam a alguém.
+    let kept: String =
+        sqlx::query_scalar("SELECT coalesce(string_agg(name, ' '), '') FROM monitor_calls")
+            .fetch_one(&db)
+            .await
+            .unwrap();
+    for secret in [&ana.id, &beto.id, &chat, "ana-maria", "exemplo.com"] {
+        assert!(!kept.contains(secret), "{kept}");
+    }
+}
+
+#[sqlx::test]
+async fn monitoria_avisa_do_que_parou(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let boss = Boss::enter(&server).await;
+    let watch = async |service, result: Result<(), ()>| {
+        let _ = server.monitor.watch(service, async { result }).await;
+    };
+    for _ in 0..3 {
+        watch(Service::Mail, Err(())).await;
+    }
+    let page = boss.get("/monitor").await;
+    let down = json!([{ "kind": "service", "name": "mail", "failures": 3 }]);
+    assert_eq!(page["alerts"], down);
+    assert_eq!(page["services"][0]["down"], true);
+    assert_eq!(boss.get("/overview").await["alerts"], 1);
+    watch(Service::Mail, Ok(())).await;
+    assert_eq!(boss.get("/overview").await["alerts"], 0);
+
+    // Disco quase cheio agora, e uma hora fora do ar antes disso.
+    sqlx::query(
+        "INSERT INTO monitor_samples (at, online, db_ms, db_busy, disk_used, disk_total)
+         SELECT now() - make_interval(mins => m), 1, 1, 0, 95, 100
+         FROM unnest(ARRAY[0, 1, 2, 62, 63, 90000]) m",
+    )
+    .execute(&db)
+    .await
+    .unwrap();
+    let page = boss.get("/monitor").await;
+    assert_eq!(page["alerts"], json!([{ "kind": "disk", "percent": 95 }]));
+    let gaps = page["gaps"].as_array().unwrap();
+    assert_eq!(gaps.len(), 2);
+    let gap = gaps[0]["to"].as_f64().unwrap() - gaps[0]["from"].as_f64().unwrap();
+    assert_eq!(gap.round(), 3_600_000.0);
+    // O que ficou fora do ar antes das últimas 24 horas não conta duas vezes.
+    let available = page["available"].as_f64().unwrap();
+    assert!((0.0..10.0).contains(&available), "{available}");
+    assert_eq!(page["latest"]["disk_total"], 100);
+
+    monitor::delete_expired(&db).await.unwrap();
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM monitor_samples")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(left, 5);
+}
+
+#[sqlx::test]
+async fn monitoria_agrupa_os_erros_do_log(db: PgPool) {
+    use tracing_subscriber::layer::SubscriberExt;
+
+    let server = Server::start(db.clone()).await;
+    let boss = Boss::enter(&server).await;
+    let log = tracing_subscriber::registry().with(server.monitor.clone());
+    let _guard = tracing::subscriber::set_default(log);
+    for email in ["ana@exemplo.com", "beto@exemplo.com"] {
+        tracing::error!("falha ao enviar para {email}");
+    }
+    tracing::info!("isto não é um problema");
+    let chat = Uuid::new_v4();
+    let ana = server.person("ana").await;
+    // Uma falha interna diz em que rota aconteceu, sem o endereço pedido.
+    sqlx::query("ALTER TABLE chat_members RENAME TO sumiu")
+        .execute(&db)
+        .await
+        .unwrap();
+    let path = format!("/chats/{chat}/messages");
+    assert_eq!(
+        server
+            .call(Method::GET, &path, &ana.token, Value::Null)
+            .await
+            .0,
+        500
+    );
+
+    let page = boss.get("/monitor").await;
+    let problems = page["problems"].as_array().unwrap();
+    let find = |text: &str| {
+        let found = problems
+            .iter()
+            .find(|p| p["message"].as_str().unwrap().contains(text));
+        found.unwrap_or_else(|| panic!("{text}: {problems:?}"))
+    };
+    let mail = find("falha ao enviar para …");
+    assert_eq!(
+        (&mail["total"], &mail["level"]),
+        (&json!(2), &json!("error"))
+    );
+    let query = find("relation \"chat_members\" does not exist");
+    assert_eq!(query["place"], "GET /v1/chats/{id}/messages");
+    assert_eq!(page["requests"]["failed"], 1);
+    assert!(
+        problems
+            .iter()
+            .all(|p| !p["message"].as_str().unwrap().contains("isto"))
+    );
+}
+
+#[sqlx::test]
+async fn monitoria_espera_o_banco_voltar(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let watch = async || {
+        let call = async { Ok::<_, ()>(()) };
+        server.monitor.watch(Service::Turn, call).await.unwrap();
+    };
+    watch().await;
+    let rename = async |from: &str, to: &str| {
+        let query = format!("ALTER TABLE {from} RENAME TO {to}");
+        sqlx::query(&query).execute(&db).await.unwrap();
+    };
+    rename("monitor_calls", "fora").await;
+    assert!(server.monitor.save(&db).await.is_err());
+    rename("fora", "monitor_calls").await;
+    watch().await;
+    server.monitor.save(&db).await.unwrap();
+    let total: i64 = sqlx::query_scalar("SELECT sum(total)::int8 FROM monitor_calls")
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(total, 2);
 }

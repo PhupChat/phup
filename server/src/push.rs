@@ -21,6 +21,7 @@ use crate::{
     App,
     auth::Session,
     error::{Error, Result},
+    monitor,
 };
 
 const FCM: &str = "https://fcm.googleapis.com";
@@ -470,7 +471,10 @@ pub fn call_for_browser(app: &App, session: Uuid) {
                     .await?
                     .flatten();
             let Some(token) = token else { return Ok(()) };
-            let outcome = app.pusher.call_for_browser(&token).await?;
+            let outcome = app
+                .monitor
+                .watch(service_of(&token), app.pusher.call_for_browser(&token))
+                .await?;
             forget_if_gone(&app, &token, outcome).await
         };
         if let Err(error) = called.await {
@@ -479,8 +483,20 @@ pub fn call_for_browser(app: &App, session: Uuid) {
     });
 }
 
+/// Por onde o aviso sai.
+fn service_of(token: &str) -> monitor::Service {
+    if token.starts_with(APNS_PREFIX) || token.starts_with(VOIP_PREFIX) {
+        monitor::Service::Apple
+    } else {
+        monitor::Service::Firebase
+    }
+}
+
 async fn wake_device(app: &App, token: &str) -> anyhow::Result<()> {
-    let outcome = app.pusher.wake(token).await?;
+    let outcome = app
+        .monitor
+        .watch(service_of(token), app.pusher.wake(token))
+        .await?;
     forget_if_gone(app, token, outcome).await
 }
 
