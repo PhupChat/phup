@@ -108,6 +108,8 @@ async fn erase(app: &App, user: Uuid) -> Result<()> {
         "DELETE FROM files WHERE sender_id = $1",
         "DELETE FROM moments WHERE owner_id = $1",
         "DELETE FROM positions WHERE sender_id = $1",
+        "DELETE FROM agent_calendars WHERE user_id = $1",
+        "DELETE FROM agent_tickets WHERE user_id = $1",
         "DELETE FROM backups WHERE user_id = $1",
         "DELETE FROM sessions WHERE user_id = $1",
         "DELETE FROM blocks WHERE user_id = $1 OR blocked_id = $1",

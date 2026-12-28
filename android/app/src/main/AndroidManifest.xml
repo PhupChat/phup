@@ -76,6 +76,15 @@
                     android:host="u"
                     android:scheme="phup" />
             </intent-filter>
+            <!-- A volta da página que liga o Google Agenda a um agente de IA. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="agenda"
+                    android:scheme="phup" />
+            </intent-filter>
         </activity>
 
         <activity

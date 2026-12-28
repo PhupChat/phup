@@ -285,6 +285,8 @@ data class StoredMember(
     val name: String? = null,
     val admin: Boolean = false,
     val active: Boolean = true,
+    /** Qual agente de IA é, se não for uma pessoa. */
+    val agent: String? = null,
 ) {
     val label get() = name ?: username ?: "Alguém"
 }

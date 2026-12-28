@@ -75,6 +75,8 @@ data class MemberDto(
     val skippedId: Long = 0,
     /** Último envelope da conversa quando ela entrou. */
     val joinedId: Long = 0,
+    /** Qual agente de IA é, se não for uma pessoa. */
+    val agent: String? = null,
 )
 
 /** Credencial temporária do serviço que liga os aparelhos quando eles não se alcançam direto. */

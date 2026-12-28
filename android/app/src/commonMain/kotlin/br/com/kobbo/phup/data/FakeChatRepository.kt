@@ -241,7 +241,19 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
     override suspend fun startChat(username: String): String = error("indisponível na demonstração")
 
-    override suspend fun createGroup(title: String, usernames: List<String>): String = error("indisponível na demonstração")
+    override suspend fun createGroup(title: String, usernames: List<String>, agent: String?): String = error("indisponível na demonstração")
+
+    override suspend fun agents(): List<AgentDto> = emptyList()
+
+    override suspend fun addAgent(chatId: String, kind: String) = error("indisponível na demonstração")
+
+    override suspend fun agent(chatId: String): AgentStatusDto? = null
+
+    override suspend fun calendarLink(chatId: String): String = error("indisponível na demonstração")
+
+    override suspend fun connectCalendar(ticket: String): String = error("indisponível na demonstração")
+
+    override suspend fun disconnectCalendar(chatId: String) = error("indisponível na demonstração")
 
     override suspend fun addMembers(chatId: String, usernames: List<String>) = error("indisponível na demonstração")
 

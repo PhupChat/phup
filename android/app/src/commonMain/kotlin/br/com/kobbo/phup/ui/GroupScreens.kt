@@ -42,13 +42,23 @@ import br.com.kobbo.phup.data.MAX_TITLE
 @Composable
 fun NewGroupScreen(repository: ChatRepository, onBack: () -> Unit, onCreated: (String) -> Unit) {
     var title by rememberSaveable { mutableStateOf("") }
+    val agents = rememberAgents(repository)
+    var agent by rememberSaveable { mutableStateOf<String?>(null) }
     GroupPage("Novo grupo", onBack) {
         PeopleChooser(
             repository = repository,
             hidden = emptySet(),
             action = "Criar grupo",
             ready = title.isNotBlank(),
-            onDone = { onCreated(repository.createGroup(title, it)) },
+            onDone = { onCreated(repository.createGroup(title, it, agent)) },
+            bottom = {
+                if (agents.isNotEmpty()) {
+                    Column {
+                        SectionTitle("Agente de IA, se quiser")
+                        AgentChoices(agents, agent) { agent = it }
+                    }
+                }
+            },
         ) {
             PhupField(
                 title, { title = it.take(MAX_TITLE) }, "Nome do grupo",
@@ -84,6 +94,7 @@ private fun ColumnScope.PeopleChooser(
     action: String,
     ready: Boolean,
     onDone: suspend (List<String>) -> Unit,
+    bottom: @Composable () -> Unit = {},
     top: @Composable () -> Unit = {},
 ) {
     val chats by repository.chats.collectAsStateWithLifecycle()
@@ -139,6 +150,7 @@ private fun ColumnScope.PeopleChooser(
                 }
             }
         }
+        bottom()
     }
     Column(
         Modifier.background(Color.White, SheetShape).navigationBarsPadding().padding(horizontal = 16.dp, vertical = 14.dp),
@@ -166,11 +178,13 @@ fun GroupInfoScreen(
     onBack: () -> Unit,
     onAlerts: () -> Unit,
     onAdd: () -> Unit,
+    onAddAgent: () -> Unit,
     onOpenChat: (String) -> Unit,
 ) {
     val chats by repository.chats.collectAsStateWithLifecycle()
     val chat = chats.find { it.contact.id == chatId } ?: return
     val group = chat.group ?: return
+    val agents = rememberAgents(repository)
     var changingPhoto by rememberSaveable { mutableStateOf(false) }
     PortraitSheet(changingPhoto, chat.contact.photo != null, onDismiss = { changingPhoto = false }) { repository.setGroupPhoto(chatId, it) }
     var renaming by rememberSaveable { mutableStateOf(false) }
@@ -197,8 +211,10 @@ fun GroupInfoScreen(
                     Text(
                         when {
                             group.left -> "Você não está mais neste grupo"
-                            group.members.size == 1 -> "Só você"
-                            else -> "${group.members.size} pessoas"
+                            else -> {
+                                val people = if (group.people == 1) "Só você" else "${group.people} pessoas"
+                                if (group.agent == null) people else "$people e um agente de IA"
+                            }
                         },
                         style = MaterialTheme.typography.bodyMedium,
                         color = PhupColors.OnHeaderMuted,
@@ -219,6 +235,9 @@ fun GroupInfoScreen(
                 SectionTitle("Pessoas")
                 Column(Modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp)) {
                     if (group.iAmAdmin) ActionRow(PhupIcons.Plus, "Adicionar pessoas", onClick = onAdd)
+                    if (group.iAmAdmin && group.agent == null && agents.isNotEmpty()) {
+                        ActionRow(PhupIcons.Spark, "Adicionar agente de IA", onClick = onAddAgent)
+                    }
                     group.members.forEach { member -> MemberRow(member) { selectedId = member.id } }
                 }
             }
@@ -230,8 +249,13 @@ fun GroupInfoScreen(
                 }
             }
             Text(
-                "As mensagens são criptografadas de ponta a ponta. Quem entra não vê o que veio antes, " +
-                    "e quem sai não vê o que vem depois. O servidor sabe quem participa, mas não o nome do grupo.",
+                if (group.agent != null) {
+                    "Este grupo tem um agente de IA, que lê o que é escrito enquanto estiver aqui. Para isso, as mensagens passam pelo " +
+                        "servidor do Phup e pela Vultr, que roda a IA. Sem ele, só as pessoas do grupo conseguem ler."
+                } else {
+                    "As mensagens são criptografadas de ponta a ponta. Quem entra não vê o que veio antes, " +
+                        "e quem sai não vê o que vem depois. O servidor sabe quem participa, mas não o nome do grupo."
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = PhupColors.OnHeaderMuted,
                 modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 16.dp),
@@ -255,7 +279,11 @@ fun GroupInfoScreen(
         ) { repository.leaveGroup(chatId) }
     }
     group.members.find { it.id == selectedId && !it.isMe }?.let { member ->
-        MemberSheet(repository, chatId, member, canManage = group.iAmAdmin, onOpenChat) { selectedId = null }
+        if (member.isAgent) {
+            AgentSheet(repository, chatId, member, group.members.find { it.isMe }?.id, canManage = group.iAmAdmin) { selectedId = null }
+        } else {
+            MemberSheet(repository, chatId, member, canManage = group.iAmAdmin, onOpenChat) { selectedId = null }
+        }
     }
 }
 
@@ -279,6 +307,7 @@ private fun MemberRow(member: GroupMember, onClick: () -> Unit) {
             )
             member.username?.let { Text("@$it", style = MaterialTheme.typography.bodyMedium, color = PhupColors.Muted) }
         }
+        if (member.isAgent) Text("Agente de IA", style = MaterialTheme.typography.labelMedium, color = PhupColors.Accent)
         if (member.admin) Text("Administra", style = MaterialTheme.typography.labelMedium, color = PhupColors.Accent)
     }
 }

@@ -92,6 +92,24 @@ sealed interface EventDto {
     data object Guardian : EventDto
 }
 
+/** Um agente de IA pronto. */
+@Serializable
+data class AgentDto(val kind: String, val name: String, val description: String)
+
+/** O agente de um grupo. */
+@Serializable
+data class AgentStatusDto(
+    val userId: String,
+    val description: String,
+    /** Dá para ligar o Google Agenda. */
+    val calendar: Boolean,
+    /** De quem são as agendas já ligadas. */
+    val calendars: List<CalendarOwnerDto> = emptyList(),
+)
+
+@Serializable
+data class CalendarOwnerDto(val id: String, val name: String? = null)
+
 /** Chamadas de uma conta já conectada. */
 interface ChatApi {
     suspend fun remainingKeys(): Int
@@ -106,6 +124,20 @@ interface ChatApi {
     suspend fun addMembers(chatId: String, usernames: List<String>): ChatDto
     suspend fun removeMember(chatId: String, userId: String)
     suspend fun makeAdmin(chatId: String, userId: String)
+
+    /** Os agentes de IA que dá para colocar em um grupo. Vazio se o servidor não os oferece. */
+    suspend fun agents(): List<AgentDto>
+    suspend fun addAgent(chatId: String, kind: String): ChatDto
+
+    /** `null` se o grupo não tem agente. */
+    suspend fun agent(chatId: String): AgentStatusDto?
+
+    /** O endereço do Google que começa a ligação da agenda. */
+    suspend fun calendarLink(chatId: String): String
+
+    /** Termina a ligação e devolve o id do grupo. */
+    suspend fun connectCalendar(ticket: String): String
+    suspend fun disconnectCalendar(chatId: String)
     suspend fun openGroup(chatId: String, group: Candidate)
     suspend fun envelopes(chatId: String, after: Long): List<EnvelopeDto>
     /** Com [silent], o servidor não acorda o aparelho de quem recebe. Com [call], ele faz um iPhone fechado tocar. */
@@ -180,6 +212,18 @@ private class ProfileBody(val name: String, val username: String)
 
 @Serializable
 private class ChatBody(val username: String)
+
+@Serializable
+private class AgentBody(val kind: String)
+
+@Serializable
+private class TicketBody(val ticket: String)
+
+@Serializable
+private class LinkDto(val url: String)
+
+@Serializable
+private class ConnectedDto(val chatId: String)
 
 @Serializable
 private class MembersBody(val usernames: List<String>)
@@ -303,6 +347,24 @@ class HttpApi(private val baseUrl: String, private val http: Http, private val t
 
     override suspend fun makeAdmin(chatId: String, userId: String) {
         call("PUT", "/groups/$chatId/members/$userId/admin", "{}")
+    }
+
+    // Um servidor anterior aos agentes responde que o endereço não existe.
+    override suspend fun agents(): List<AgentDto> = orNull { decode<List<AgentDto>>(call("GET", "/agents")) }.orEmpty()
+
+    override suspend fun addAgent(chatId: String, kind: String): ChatDto =
+        decode(call("PUT", "/groups/$chatId/agent", encode(AgentBody(kind))))
+
+    override suspend fun agent(chatId: String): AgentStatusDto? = orNull { decode(call("GET", "/groups/$chatId/agent")) }
+
+    override suspend fun calendarLink(chatId: String): String =
+        decode<LinkDto>(call("POST", "/groups/$chatId/agent/calendar", "{}")).url
+
+    override suspend fun connectCalendar(ticket: String): String =
+        decode<ConnectedDto>(call("POST", "/calendar", encode(TicketBody(ticket)))).chatId
+
+    override suspend fun disconnectCalendar(chatId: String) {
+        call("DELETE", "/groups/$chatId/agent/calendar")
     }
 
     override suspend fun openGroup(chatId: String, group: Candidate) {

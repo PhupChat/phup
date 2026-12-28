@@ -11,6 +11,8 @@ import br.com.kobbo.phup.call.MAX_WITH_VIDEO
 import br.com.kobbo.phup.call.PeerEvents
 import br.com.kobbo.phup.call.Phase
 import br.com.kobbo.phup.call.status
+import br.com.kobbo.phup.data.AgentDto
+import br.com.kobbo.phup.data.AgentStatusDto
 import br.com.kobbo.phup.data.ApiException
 import br.com.kobbo.phup.data.ApiJson
 import br.com.kobbo.phup.data.BackupInfoDto
@@ -166,12 +168,12 @@ private class MemoryStore : ChatStore {
     }
 }
 
-private class FakeMember(val id: String, var admin: Boolean = false, val joined: Long = 0) {
+private class FakeMember(val id: String, var admin: Boolean = false, val joined: Long = 0, val agent: String? = null) {
     var delivered = joined
     var read = joined
     var skipped = joined
 
-    fun toDto() = MemberDto(id, id, id.replaceFirstChar(Char::uppercase), admin, delivered, skipped, joined)
+    fun toDto() = MemberDto(id, id, id.replaceFirstChar(Char::uppercase), admin, delivered, skipped, joined, agent)
 }
 
 private class FakeChat(val id: String, val group: Boolean, val members: MutableList<FakeMember>) {
@@ -352,6 +354,25 @@ private class FakeServer {
             chat.members.first { it.id == userId }.admin = true
             chat.tell(EventDto.Members(chatId))
         }
+
+        /** O servidor não aceita agentes neste momento. */
+        var agentsRefused = false
+
+        override suspend fun agents() = listOf(AgentDto("viagens", "Viagens", "Junta datas e roteiro."))
+
+        override suspend fun addAgent(chatId: String, kind: String): ChatDto {
+            if (agentsRefused) throw ApiException(409, "agent_guardian", "Só o guardião pode.")
+            val chat = admin(chatId)
+            chat.members += FakeMember("agente", joined = chat.lastId, agent = kind)
+            chat.expire()
+            chat.tell(EventDto.Members(chatId))
+            return chat.toDto()
+        }
+
+        override suspend fun agent(chatId: String): AgentStatusDto? = null
+        override suspend fun calendarLink(chatId: String) = "https://exemplo.com"
+        override suspend fun connectCalendar(ticket: String) = CHAT
+        override suspend fun disconnectCalendar(chatId: String) = Unit
 
         override suspend fun claim(chatId: String): ClaimDto {
             val chat = chat(chatId)
@@ -1012,6 +1033,48 @@ class RemoteChatRepositoryTest {
         val id = ana.repository.createGroup(" Praia ", people.toList())
         runCurrent()
         return Triple(ana, others, id)
+    }
+
+    @Test
+    fun `agente de IA entra junto com o grupo e le o nome dele`() = runTest {
+        val ana = Phone(this, server, "ana", "a1")
+        val beto = Phone(this, server, "beto", "b1")
+        // Para as chaves, o agente é um participante como os outros.
+        val agent = Phone(this, server, "agente", "g1")
+        runCurrent()
+        val id = ana.repository.createGroup("Praia", listOf("beto"), agent = "viagens")
+        runCurrent()
+        for (phone in listOf(ana, beto)) {
+            val group = phone.chat(id).group!!
+            assertEquals("agente", group.agent?.id)
+            assertEquals(2, group.people)
+        }
+        assertTrue(ana.texts(id).any { it == "Agente entrou no grupo." })
+        assertEquals("Praia", agent.chat(id).contact.name)
+        ana.say("oi, agente", id)
+        runCurrent()
+        assertEquals("oi, agente", agent.texts(id).last())
+
+        ana.repository.removeMember(id, "agente")
+        runCurrent()
+        assertEquals(null, ana.chat(id).group!!.agent)
+    }
+
+    @Test
+    fun `grupo segue sem o agente que nao pode entrar`() = runTest {
+        val (ana, beto) = phones()
+        ana.api.agentsRefused = true
+        val id = ana.repository.createGroup("Praia", listOf("beto"), agent = "viagens")
+        runCurrent()
+        assertTrue(ana.texts(id).any { it == "O agente de IA não entrou no grupo. Só o guardião pode." })
+        ana.say("oi", id)
+        runCurrent()
+        assertEquals("oi", beto.texts(id).last())
+
+        ana.api.agentsRefused = false
+        ana.repository.addAgent(id, "viagens")
+        runCurrent()
+        assertEquals("agente", beto.chat(id).group!!.agent?.id)
     }
 
     @Test

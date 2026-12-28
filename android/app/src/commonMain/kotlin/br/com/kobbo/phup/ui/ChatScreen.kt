@@ -406,6 +406,8 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                                 when {
                                     chat.contact.isSelf ->
                                         "Guarde aqui recados, fotos, áudios e arquivos. Eles ficam só neste aparelho e não passam pelo servidor."
+                                    group?.agent != null ->
+                                        "Este grupo tem um agente de IA. Ele lê o que é escrito enquanto estiver aqui, e as mensagens passam pelo servidor do Phup e pela Vultr, que roda a IA."
                                     group != null -> "As mensagens são criptografadas de ponta a ponta. Só quem está no grupo consegue ler."
                                     else -> "As mensagens são criptografadas de ponta a ponta. Só você e ${chat.contact.name} conseguem ler."
                                 },
@@ -777,7 +779,7 @@ private fun ChatHeader(
             }
         }
         RoundButton(PhupIcons.Search, "Buscar nesta conversa", onSearch)
-        val canCall = if (contact.isGroup) group != null && !group.left && group.members.size > 1 else !contact.isSelf && contact.reachable
+        val canCall = if (contact.isGroup) group != null && !group.left && group.people > 1 else !contact.isSelf && contact.reachable
         if (canCall) {
             RoundButton(PhupIcons.Video, "Chamada de vídeo", { onCall(contact.id, true) })
             RoundButton(PhupIcons.Phone, "Chamada de voz", { onCall(contact.id, false) })

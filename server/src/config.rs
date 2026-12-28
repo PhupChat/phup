@@ -1,6 +1,17 @@
 use anyhow::{Context, bail};
 
-use crate::{auth::normalize_email, calls::Turn, didit, gifs::Search, push::ApnsKey};
+use crate::{
+    agents::{
+        Agents,
+        calendar::Google,
+        mind::{self, Mind},
+    },
+    auth::normalize_email,
+    calls::Turn,
+    didit,
+    gifs::Search,
+    push::ApnsKey,
+};
 
 pub struct Config {
     pub database_url: String,
@@ -22,6 +33,8 @@ pub struct Config {
     pub gifs: Option<Search>,
     /// Endereço e chave da Didit, que lê os documentos.
     pub documents: Option<(String, String)>,
+    /// Os agentes de IA dos grupos.
+    pub agents: Agents,
     /// Quem entra no painel de administração. Sem ninguém, ele não existe.
     pub admins: Vec<String>,
     /// Onde estão as páginas do painel, já compiladas.
@@ -63,6 +76,7 @@ impl Config {
             bail!("ADMIN_EMAILS: o e-mail de REVIEW_LOGIN não pode administrar");
         }
         Ok(Self {
+            agents: agents()?,
             documents: optional("DIDIT_API_KEY")
                 .map(|key| (optional("DIDIT_URL").unwrap_or(didit::URL.into()), key)),
             admins,
@@ -86,6 +100,26 @@ impl Config {
             }),
         })
     }
+}
+
+/// Sem a chave e o modelo, os agentes não existem. Sem as credenciais do Google, só faltam as agendas.
+fn agents() -> anyhow::Result<Agents> {
+    let site = optional("PUBLIC_URL").unwrap_or("https://phup.com.br".into());
+    let calls = optional("AGENT_DAILY_CALLS")
+        .map_or(Ok(60), |v| v.parse())
+        .context("AGENT_DAILY_CALLS inválida")?;
+    let url = optional("AGENT_URL").unwrap_or(mind::URL.into());
+    Ok(Agents {
+        mind: optional("VULTR_INFERENCE_KEY")
+            .zip(optional("AGENT_MODEL"))
+            .map(|(key, model)| Mind::new(url, key, model, calls))
+            .transpose()?,
+        google: optional("GOOGLE_CLIENT_ID")
+            .zip(optional("GOOGLE_CLIENT_SECRET"))
+            .map(|(id, secret)| Google::new(id, secret, site.trim_end_matches('/')))
+            .transpose()?,
+        ..Agents::default()
+    })
 }
 
 fn apns(key: String) -> anyhow::Result<ApnsKey> {

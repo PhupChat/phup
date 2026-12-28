@@ -1,6 +1,7 @@
 pub mod accounts;
 pub mod admin;
 pub mod age;
+pub mod agents;
 pub mod auth;
 pub mod backup;
 pub mod calls;
@@ -51,6 +52,7 @@ pub struct App {
     pub gifs: Option<gifs::Search>,
     /// Sem ele, ninguém confirma a idade.
     pub documents: Option<didit::Reader>,
+    pub agents: agents::Agents,
     pub trust_proxy: bool,
     /// E-mails de quem administra. Vazio, o painel não existe.
     pub admins: Arc<[String]>,
@@ -64,6 +66,7 @@ pub fn router(app: App) -> Router {
         .route("/", get(web::home))
         .route("/site/{file}", get(web::asset))
         .route("/u/{username}", get(web::person))
+        .route("/agenda", get(agents::calendar::returned))
         .route("/privacidade", get(web::privacy))
         .route("/termos", get(web::terms))
         .route("/seguranca-infantil", get(web::child_safety))
@@ -131,6 +134,16 @@ pub fn router(app: App) -> Router {
             "/v1/groups/{id}/members/{user}/admin",
             put(chats::make_admin),
         )
+        .route("/v1/agents", get(agents::list))
+        .route(
+            "/v1/groups/{id}/agent",
+            get(agents::status).put(agents::add),
+        )
+        .route(
+            "/v1/groups/{id}/agent/calendar",
+            post(agents::calendar::start).delete(agents::calendar::disconnect),
+        )
+        .route("/v1/calendar", post(agents::calendar::finish))
         .route(
             "/v1/guardian",
             get(guardian::status).delete(guardian::leave),

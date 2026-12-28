@@ -1,0 +1,7 @@
+*
+!crypto
+!server
+**/target
+server/.env
+server/admin/node_modules
+server/admin/dist

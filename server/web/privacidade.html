@@ -17,6 +17,7 @@
 <h2>Em resumo</h2>
 <ul>
 <li>Suas mensagens, fotos, vídeos, áudios, arquivos, localizações, momentos e chamadas são cifrados no seu aparelho. Nós não conseguimos ler, ver nem ouvir.</li>
+<li>Há uma exceção: em um grupo com um <a href="#agentes">agente de IA</a>, o que é escrito depois que ele entra passa pelos nossos servidores e pela empresa que roda a IA. O app avisa quando um grupo tem agente.</li>
 <li>Usamos o seu documento e uma selfie só para ler a data de nascimento e conferir que o documento é seu. Não guardamos as fotos.</li>
 <li>Não vendemos dados, não mostramos anúncios e não usamos rastreadores de publicidade.</li>
 <li>Você pode excluir sua conta quando quiser, no app ou em <a href="/excluir-conta">phup.com.br/excluir-conta</a>.</li>
@@ -38,6 +39,8 @@
 <tr><td>Sua última posição, cifrada, se você mostrar a localização em tempo real</td><td>Atualizar o mapa de quem está na conversa</td><td>Cada posição substitui a anterior, e a última é apagada até uma hora depois do fim do tempo que você escolheu (15 minutos, 1 hora ou 8 horas)</td></tr>
 <tr><td>Momentos cifrados</td><td>Mostrar a quem você escolheu</td><td>24 horas</td></tr>
 <tr><td>Backup cifrado com a sua senha, se você ligar essa opção</td><td>Recuperar suas mensagens, listas e nomes vinculados em outro aparelho</td><td>Até você desligar o backup ou excluir a conta</td></tr>
+<tr><td>Em grupos com um agente de IA: as mensagens escritas recentes, o nome do grupo, as anotações e os lembretes do agente e as chaves dele, cifrados com uma chave nossa</td><td>O agente ajudar o grupo</td><td>As mensagens, até 7 dias. O resto, até o agente sair do grupo</td></tr>
+<tr><td>Autorização para ler o seu Google Agenda, cifrada, se você ligar a agenda a um agente</td><td>O agente avisar dos compromissos</td><td>Até você desligar a agenda, sair do grupo ou excluir a conta, ou o agente sair</td></tr>
 <tr><td>Pessoas que você bloqueou</td><td>Impedir que as mensagens delas cheguem</td><td>Até você desbloquear ou excluir a conta</td></tr>
 <tr><td>Denúncias: quem denunciou, quem foi denunciado, o motivo e as mensagens que a pessoa escolheu mostrar</td><td>Proteger as pessoas e cumprir os termos</td><td>Até 1 ano</td></tr>
 <tr><td>Versão dos termos que você aceitou, e quando</td><td>Comprovar o aceite</td><td>Enquanto a conta existir</td></tr>
@@ -56,6 +59,15 @@
 <h2>Guardião</h2>
 <p>Confirmada a idade, quem tem menos de 16 anos só conversa no Phup depois de vincular a conta de um responsável legal, o guardião. Dos 16 aos 17 anos, o vínculo é opcional e o adolescente pode desfazê-lo. O guardião precisa ter 18 anos ou mais e declarar que é o responsável.</p>
 <p>O guardião vê o nome e o usuário de quem conversa com o adolescente, ou quer conversar, e de quem está nos grupos dele. Ele aprova ou recusa cada contato e cada grupo. Ele não lê as mensagens, não vê fotos, chamadas nem localização, e não vê o nome dos grupos.</p>
+
+<h2 id="agentes">Agentes de IA nos grupos</h2>
+<p>Quem administra um grupo pode colocar nele um agente de inteligência artificial, que lê a conversa e ajuda com compromissos, contas, viagens e outros assuntos. Ele aparece na lista de participantes, com "(IA)" no nome, e se apresenta quando entra.</p>
+<p>Para funcionar, o agente precisa ler o que é escrito no grupo, mesmo quando ninguém fala com ele. Por isso, nesses grupos, as mensagens escritas depois que ele entra são abertas nos nossos servidores. A parte recente da conversa, os nomes das pessoas, as anotações do agente e os compromissos consultados vão para a Vultr, empresa que roda o modelo de IA, e o processamento pode acontecer fora do Brasil. A equipe da Kobbo não lê essas conversas, e não usamos o que é dito nelas para publicidade nem para treinar modelos.</p>
+<p>O agente não abre fotos, vídeos, áudios nem arquivos, não recebe a sua localização e não participa de chamadas. Ele não vê o que foi escrito antes de entrar, nem as suas outras conversas. Uma mensagem apagada para todos também some da memória dele, mas ele pode já ter feito uma anotação sobre ela.</p>
+<p>Se você não quer que um agente leia o que escreve, peça a quem administra para tirá-lo ou saia do grupo. Quando ele sai, para de ler, e apagamos a memória dele.</p>
+<p>Em um grupo com um adolescente que tem guardião, só o guardião pode colocar um agente. Quando um adolescente é convidado para um grupo que já tem um, o guardião vê o agente na lista de participantes antes de aprovar.</p>
+<p><strong>Google Agenda.</strong> Você pode ligar a sua agenda ao agente de um grupo. Ele só lê: título, horário e local dos compromissos da agenda principal. O que você marcou como particular aparece só como ocupado. O agente pode contar ao grupo o que leu, então ligue a agenda só em grupos em que você confia. Você desliga quando quiser, nos dados do grupo. O uso das informações recebidas das APIs do Google segue a <a href="https://developers.google.com/terms/api-services-user-data-policy">Política de Dados do Usuário dos Serviços de API do Google</a>, inclusive os requisitos de uso limitado.</p>
+<p>A IA pode errar. Confira o que for importante antes de decidir por ela.</p>
 
 <h2>Chamadas de voz e vídeo</h2>
 <p>O som e a imagem são cifrados entre os aparelhos e não são gravados. Quando a rede permite, vão direto de um para o outro, e então cada aparelho conhece o endereço IP do outro. Quando não permite, passam por um serviço nosso, que vê os endereços IP, o horário, a duração e a quantidade de dados, mas não consegue ver nem ouvir.</p>
@@ -84,12 +96,13 @@
 <li><strong>Outras pessoas no Phup</strong> veem seu nome e seu usuário. Quem conversa com você vê também sua foto e se você recebeu e leu as mensagens.</li>
 <li><strong>O guardião</strong> de um adolescente vê os contatos e os grupos dele, como explicado acima.</li>
 <li><strong>Didit</strong> lê o documento que confirma a idade e o compara com a selfie, como explicado acima. O processamento pode acontecer fora do Brasil, por padrão na União Europeia.</li>
+<li><strong>Vultr</strong> roda a IA dos agentes e recebe a parte recente da conversa dos grupos que têm um, como explicado acima.</li>
 <li><strong>Google (Firebase)</strong> entrega o aviso de que há algo novo. O aviso vai sem o conteúdo e sem o nome de quem escreveu.</li>
 <li><strong>Apple</strong> faz o mesmo no iPhone. Para o iPhone tocar com o app fechado, o nosso servidor e a Apple também ficam sabendo quando o aviso é de uma chamada, mas não de quem ela é nem o que se diz nela.</li>
 <li><strong>Klipy</strong> fornece a busca de GIFs, como explicado acima.</li>
 <li><strong>OpenFreeMap</strong> fornece os mapas, como explicado acima.</li>
 <li><strong>Empresas de hospedagem e de envio de e-mail</strong> que usamos para manter o serviço no ar. Os servidores podem ficar fora do Brasil.</li>
-<li><strong>Autoridades</strong>, quando a lei obrigar. Não temos como entregar o conteúdo das conversas, porque não conseguimos lê-lo.</li>
+<li><strong>Autoridades</strong>, quando a lei obrigar. Não temos como entregar o conteúdo das conversas, porque não conseguimos lê-lo. A exceção é o que está na memória de um agente de IA, nos grupos que têm um.</li>
 </ul>
 
 <h2>Seus direitos</h2>

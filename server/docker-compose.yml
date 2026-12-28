@@ -2,7 +2,10 @@
 # e ligue o domínio à porta 8080 do serviço "server".
 services:
   server:
-    build: .
+    # A raiz do repositório: o servidor usa a pasta crypto/.
+    build:
+      context: ..
+      dockerfile: server/Dockerfile
     restart: unless-stopped
     depends_on:
       db:
@@ -22,6 +25,12 @@ services:
       REVIEW_LOGIN: ${REVIEW_LOGIN:-}
       KLIPY_KEY: ${KLIPY_KEY:-}
       DIDIT_API_KEY: ${DIDIT_API_KEY:-}
+      VULTR_INFERENCE_KEY: ${VULTR_INFERENCE_KEY:-}
+      AGENT_MODEL: ${AGENT_MODEL:-}
+      AGENT_DAILY_CALLS: ${AGENT_DAILY_CALLS:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      PUBLIC_URL: ${PUBLIC_URL:-https://phup.com.br}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
       TRUST_PROXY: "true"
     expose:

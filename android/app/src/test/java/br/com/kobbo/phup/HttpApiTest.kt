@@ -88,6 +88,23 @@ class HttpApiTest {
     }
 
     @Test
+    fun `le os agentes de IA, mesmo em um servidor que nao os conhece`() = MockWebServer().use { server ->
+        server.enqueue(MockResponse().setResponseCode(404))
+        server.enqueue(MockResponse().setBody("""[{"kind":"viagens","name":"Viagens","description":"Junta datas."}]"""))
+        server.enqueue(MockResponse().setBody("""{"user_id":"g","kind":"viagens","name":"Viagens","description":"Junta datas.","calendar":true,"calendars":[{"id":"a","name":"Ana"}]}"""))
+        server.enqueue(MockResponse().setBody("""{"url":"https://accounts.google.com/x"}"""))
+        server.enqueue(MockResponse().setBody("""{"chat_id":"c"}"""))
+        val api = HttpApi(server.url("/").toString().trimEnd('/'), OkHttpTransport(OkHttpClient()), "token")
+        runBlocking {
+            assertTrue(api.agents().isEmpty())
+            assertEquals("viagens", api.agents().single().kind)
+            assertEquals("Ana", api.agent("c")?.calendars?.single()?.name)
+            assertEquals("https://accounts.google.com/x", api.calendarLink("c"))
+            assertEquals("c", api.connectCalendar("bilhete"))
+        }
+    }
+
+    @Test
     fun `entende o aviso do guardiao`() {
         assertEquals(EventDto.Guardian, ApiJson.decodeFromString<EventDto>("""{"type":"guardian"}"""))
     }

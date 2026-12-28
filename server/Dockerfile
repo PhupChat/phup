@@ -1,17 +1,20 @@
+# O contexto é a raiz do repositório, porque o servidor usa a mesma criptografia do app:
+# docker build -f server/Dockerfile .
 FROM node:22-slim AS painel
 WORKDIR /admin
-COPY admin/package.json admin/package-lock.json ./
+COPY server/admin/package.json server/admin/package-lock.json ./
 RUN npm ci
-COPY admin .
+COPY server/admin .
 RUN npm run build
 
 FROM rust:1-slim-bookworm AS build
 WORKDIR /app
-COPY . .
-RUN cargo build --release --locked
+COPY crypto crypto
+COPY server server
+RUN cargo build --release --locked --manifest-path server/Cargo.toml
 
 FROM gcr.io/distroless/cc-debian12:nonroot
-COPY --from=build /app/target/release/phup-server /phup-server
+COPY --from=build /app/server/target/release/phup-server /phup-server
 COPY --from=painel /admin/dist /admin
 EXPOSE 8080
 CMD ["/phup-server"]

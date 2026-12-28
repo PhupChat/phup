@@ -30,6 +30,11 @@ fn page<B>(kind: &'static str, body: B) -> Page<B> {
 
 const HTML: &str = "text/html; charset=utf-8";
 
+/// Uma página que não vem pronta de um arquivo.
+pub fn html(body: String) -> impl IntoResponse {
+    page(HTML, body)
+}
+
 pub async fn home() -> impl IntoResponse {
     page(HTML, include_str!("../web/inicio.html"))
 }

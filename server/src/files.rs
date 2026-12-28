@@ -29,7 +29,16 @@ pub async fn upload(
     if data.is_empty() {
         return Err(Error::invalid("file_empty", "Arquivo vazio."));
     }
-    let waiting_for = others(&app.db, chat, session.user_id).await?;
+    let mut waiting_for = others(&app.db, chat, session.user_id).await?;
+    // Os agentes de IA não abrem arquivos.
+    let agents: Vec<Uuid> = sqlx::query_scalar("SELECT user_id FROM agents WHERE chat_id = $1")
+        .bind(chat)
+        .fetch_all(&app.db)
+        .await?;
+    waiting_for.retain(|user| !agents.contains(user));
+    if waiting_for.is_empty() && !agents.is_empty() {
+        return Ok(StatusCode::NO_CONTENT); // ninguém mais viria buscar
+    }
     let mut tx = app.db.begin().await?;
     // Um envio por vez por pessoa, para o limite valer com pedidos simultâneos.
     sqlx::query("SELECT 1 FROM users WHERE id = $1 FOR NO KEY UPDATE")

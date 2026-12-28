@@ -1,6 +1,7 @@
 package br.com.kobbo.phup
 
 import br.com.kobbo.phup.ui.QR_MARGIN
+import br.com.kobbo.phup.ui.calendarTicketIn
 import br.com.kobbo.phup.ui.personIn
 import br.com.kobbo.phup.ui.personLink
 import br.com.kobbo.phup.ui.qrSquares
@@ -52,5 +53,14 @@ class QrCodeTest {
             "https://phupxkobbo.com.br/u/ana", "https://phup.kobbo.com.br/u/ana?x=1", "https://phup.kobbo.com.br/u/an", "phup://u/ana/bia",
             "phup://u/${"a".repeat(21)}", "phup://u/josé", "phup://chat/ana",
         )) assertNull(text, personIn(text))
+    }
+
+    @Test
+    fun `reconhece so o bilhete da agenda`() {
+        val ticket = "0123456789abcdef".repeat(4)
+        assertEquals(ticket, calendarTicketIn("phup://agenda/$ticket"))
+        for (text in listOf("phup://u/ana", "phup://agenda/ana", "https://phup.com.br/agenda/$ticket", "phup://agenda/$ticket/x")) {
+            assertNull(text, calendarTicketIn(text))
+        }
     }
 }
