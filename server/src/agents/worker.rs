@@ -496,12 +496,14 @@ impl<'a> Agent<'a> {
         }
         self.state.memory.introduced = true;
         let mut text = format!(
-            "Oi! Eu sou o agente {} deste grupo. Sou uma inteligência artificial, não uma pessoa.\n\n\
+            "Oi! Meu nome é {name} e eu ajudo este grupo com {helps_with}. Sou uma inteligência artificial, não uma pessoa. \
+             Para falar comigo, é só escrever @{name}.\n\n\
              A partir de agora eu leio o que vocês escrevem aqui, para ajudar sem precisar que me chamem. \
              Para isso, as mensagens passam pelo servidor do Phup e pela Vultr, que roda a IA. \
              Não abro fotos, áudios nem arquivos.\n\n\
              Posso errar, então confiram o que for importante. Quem administra o grupo pode me tirar quando quiser.",
-            self.kind.name
+            name = self.kind.name,
+            helps_with = self.kind.helps_with,
         );
         if self.app.agents.google.is_some() {
             text.push_str(
@@ -1125,24 +1127,54 @@ Conversa recente, da mais antiga para a mais nova:
     }
 }
 
-/// Se o texto chama o agente pelo nome ou por "agente".
+/// Se o texto chama o agente: com @ em qualquer lugar, ou pelo nome no começo ou no fim. No meio, ou depois
+/// de um artigo ou de uma preposição ("falei com a Malu"), o nome é só parte da conversa.
 fn calls(text: &str, kind: &Kind) -> bool {
-    let text = text.to_lowercase();
-    let name = kind.name.to_lowercase();
-    let first = name.split(' ').next().unwrap_or(&name);
-    text.contains(&format!("@{first}"))
-        || [name.as_str(), "agente", "assistente"].iter().any(|word| {
-            ["", "oi ", "oi, ", "olá ", "olá, ", "ei ", "ô "]
-                .iter()
-                .any(|greeting| {
-                    text.strip_prefix(&format!("{greeting}{word}"))
-                        .is_some_and(|rest| {
-                            rest.is_empty() || rest.starts_with([',', ':', '?', '!'])
-                        })
-                })
+    const GREETINGS: [&str; 10] = [
+        "oi", "ola", "ei", "e", "ai", "bom", "boa", "dia", "tarde", "noite",
+    ];
+    const BEFORE_A_TOPIC: [&str; 16] = [
+        "a", "o", "um", "uma", "da", "do", "de", "na", "no", "com", "pra", "pro", "para", "e",
+        "ao", "sem",
+    ];
+    let words: Vec<String> = text
+        .split(|c: char| !c.is_alphanumeric() && c != '@')
+        .filter(|word| !word.is_empty())
+        .map(simple)
+        .collect();
+    let name = simple(kind.name);
+    let topic = simple(kind.topic.split(' ').next().unwrap_or_default());
+    if (words.iter()).any(|word| {
+        word.strip_prefix('@')
+            .is_some_and(|at| at == name || at == topic)
+    }) {
+        return true;
+    }
+    let called = |word: &String| *word == name || word == "agente" || word == "assistente";
+    let first = words
+        .iter()
+        .find(|word| !GREETINGS.contains(&word.as_str()));
+    first.is_some_and(called)
+        || match words.as_slice() {
+            [.., before, last] => called(last) && !BEFORE_A_TOPIC.contains(&before.as_str()),
+            _ => false,
+        }
+}
+
+/// Em minúsculas e sem os acentos do português, como muita gente escreve no celular.
+fn simple(word: &str) -> String {
+    word.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' => 'a',
+            'é' | 'ê' => 'e',
+            'í' => 'i',
+            'ó' | 'ô' | 'õ' => 'o',
+            'ú' => 'u',
+            'ç' => 'c',
+            other => other,
         })
-        || text.contains("agente,")
-        || text.contains(", agente")
+        .collect()
 }
 
 fn list(events: &[Appointment]) -> String {
@@ -1180,20 +1212,31 @@ mod tests {
     fn percebe_quando_falam_com_ele() {
         let kind = kinds::find("viagens").unwrap();
         for text in [
+            "que dia a gente sai, @Malu?",
+            "@malu.",
+            "Malu me lembra do passaporte",
+            "bom dia, malu!",
+            "valeu Malu",
             "@viagens que dia?",
             "Agente, me lembra amanhã",
             "Oi, agente!",
-            "Viagens: monta o roteiro",
             "e aí, agente?",
         ] {
             assert!(calls(text, kind), "{text}");
         }
         for text in [
+            "falei com a Malu",
+            "a Malu disse que sim",
+            "fala com o @malufe",
+            "escreve para x@malu.com",
             "adoro viagens",
             "a agente de saúde veio",
             "viagens são caras",
         ] {
             assert!(!calls(text, kind), "{text}");
+        }
+        for text in ["@familia oi", "@Família oi", "@lia oi"] {
+            assert!(calls(text, kinds::find("familia").unwrap()), "{text}");
         }
     }
 }

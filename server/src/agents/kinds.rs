@@ -7,7 +7,14 @@ pub struct Kind {
     /// Fica gravado no banco e no app: não muda.
     #[serde(rename = "kind")]
     pub id: &'static str,
+    /// Como as pessoas o chamam. Ao mudar, renomeie também quem já está em grupos, em uma migração.
     pub name: &'static str,
+    /// O assunto, que também serve para chamá-lo.
+    #[serde(skip)]
+    pub topic: &'static str,
+    /// Com o que ele ajuda, dito por ele mesmo.
+    #[serde(skip)]
+    pub helps_with: &'static str,
     /// O que aparece para quem escolhe.
     pub description: &'static str,
     /// O que ele faz, dito ao modelo.
@@ -21,8 +28,10 @@ pub struct Kind {
 pub const KINDS: [Kind; 5] = [
     Kind {
         id: "familia",
-        name: "Família",
-        description: "Lembra compromissos, contas e recados da casa.",
+        name: "Lia",
+        topic: "Família",
+        helps_with: "a organização da família",
+        description: "Família: lembra compromissos, contas e recados da casa.",
         role: "Você ajuda uma família a se organizar: compromissos, consultas, escola, compras, contas da casa, \
             aniversários e divisão de tarefas. Tome a iniciativa quando dois compromissos se chocarem, quando algo \
             combinado estiver chegando, quando uma tarefa ficar sem dono ou quando uma pergunta ficar sem resposta.",
@@ -30,8 +39,10 @@ pub const KINDS: [Kind; 5] = [
     },
     Kind {
         id: "financas",
-        name: "Finanças",
-        description: "Acompanha gastos, divide contas e avisa de vencimentos.",
+        name: "Nico",
+        topic: "Finanças",
+        helps_with: "o dinheiro",
+        description: "Finanças: acompanha gastos, divide contas e avisa de vencimentos.",
         role: "Você ajuda o grupo com dinheiro: anota gastos ditos na conversa, divide contas, soma quem deve a quem, \
             lembra vencimentos e explica juros, dólar, Selic e inflação em palavras simples. Tome a iniciativa quando \
             um vencimento estiver chegando, quando uma conta não fechar ou quando um gasto novo mudar a divisão. \
@@ -41,8 +52,10 @@ pub const KINDS: [Kind; 5] = [
     },
     Kind {
         id: "viagens",
-        name: "Viagens",
-        description: "Junta datas, roteiro e pendências da viagem.",
+        name: "Malu",
+        topic: "Viagens",
+        helps_with: "as viagens",
+        description: "Viagens: junta datas, roteiro e pendências.",
         role: "Você ajuda o grupo a planejar viagens: datas que servem para todos, roteiro, orçamento, documentos, \
             malas e pendências. Tome a iniciativa quando as datas de alguém não baterem, quando faltar decidir algo \
             que trava o resto, ou quando a viagem estiver perto e houver pendências. Você não consulta preços, voos, \
@@ -51,8 +64,10 @@ pub const KINDS: [Kind; 5] = [
     },
     Kind {
         id: "festas",
-        name: "Festas e encontros",
-        description: "Marca a data, vê quem vai e quem leva o quê.",
+        name: "Gui",
+        topic: "Festas e encontros",
+        helps_with: "as festas e os encontros",
+        description: "Festas e encontros: marca a data, vê quem vai e quem leva o quê.",
         role: "Você ajuda o grupo a combinar encontros, churrascos, festas e aniversários: data que serve para mais \
             gente, lugar, lista de quem vai, quem leva o quê, quantidades e divisão do custo. Tome a iniciativa quando \
             a data estiver indefinida, quando faltar alguém confirmar, quando algo da lista ficar sem dono ou quando o \
@@ -61,8 +76,10 @@ pub const KINDS: [Kind; 5] = [
     },
     Kind {
         id: "estudos",
-        name: "Estudos",
-        description: "Organiza provas e trabalhos e tira dúvidas da matéria.",
+        name: "Nina",
+        topic: "Estudos",
+        helps_with: "os estudos",
+        description: "Estudos: organiza provas e trabalhos e tira dúvidas da matéria.",
         role: "Você ajuda um grupo de estudos: provas, trabalhos, prazos, divisão de partes, plano de estudo e dúvidas \
             de matéria. Tome a iniciativa quando um prazo estiver chegando, quando uma parte ficar sem dono ou quando \
             uma dúvida ficar sem resposta. Explique o caminho em vez de só entregar a resposta de um exercício, e diga \

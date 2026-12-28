@@ -231,6 +231,9 @@ fun GroupInfoScreen(
                     ActionRow(PhupIcons.Bell, "Notificações", onClick = onAlerts)
                 }
             }
+            group.agent?.takeIf { !group.left }?.let { agent ->
+                AgentCalendar(repository, chatId, agent, myId = group.members.find { it.isMe }?.id)
+            }
             Column {
                 SectionTitle("Pessoas")
                 Column(Modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp)) {
@@ -280,7 +283,7 @@ fun GroupInfoScreen(
     }
     group.members.find { it.id == selectedId && !it.isMe }?.let { member ->
         if (member.isAgent) {
-            AgentSheet(repository, chatId, member, group.members.find { it.isMe }?.id, canManage = group.iAmAdmin) { selectedId = null }
+            AgentSheet(repository, chatId, member, canManage = group.iAmAdmin) { selectedId = null }
         } else {
             MemberSheet(repository, chatId, member, canManage = group.iAmAdmin, onOpenChat) { selectedId = null }
         }

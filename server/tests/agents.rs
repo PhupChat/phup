@@ -377,7 +377,7 @@ async fn entra_se_apresenta_e_responde(db: PgPool) {
         .find(|m| m["agent"] == "viagens")
         .unwrap()
         .clone();
-    assert_eq!(agent["name"], "Viagens (IA)");
+    assert_eq!(agent["name"], "Malu (IA)");
     assert_eq!(agent["username"], Value::Null);
     // Repetir o pedido não coloca outro.
     let again = world.add(&ana, chat, "viagens").await;
@@ -389,7 +389,7 @@ async fn entra_se_apresenta_e_responde(db: PgPool) {
     assert!(intro.contains("inteligência artificial") && intro.contains("Vultr"));
 
     let question = world
-        .text(&mut ana, chat, "@viagens que dia a gente sai?")
+        .text(&mut ana, chat, "que dia a gente sai, @malu?")
         .await;
     world.will([call("falar", json!({ "texto": "Dia 3!", "responde_a": 1 }))]);
     world.pass(3_000).await;
@@ -408,7 +408,7 @@ async fn entra_se_apresenta_e_responde(db: PgPool) {
     let asked = world.asked();
     assert_eq!(asked.len(), 1);
     assert_eq!(asked[0]["model"], "modelo");
-    assert!(prompt(&asked[0]).contains("que dia a gente sai?"));
+    assert!(prompt(&asked[0]).contains("que dia a gente sai, @malu?"));
     assert!(!prompt(&asked[0]).contains("segredo antigo"));
     // Tudo o que todos leram sai da fila.
     let left: i64 = sqlx::query_scalar("SELECT count(*) FROM envelopes")
