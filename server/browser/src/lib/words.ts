@@ -113,3 +113,26 @@ export function pieces(text: string, styles: Style[]): Piece[] {
 
 /** Só emojis, e poucos: aparecem grandes. */
 export const isBigEmoji = (text: string) => /^(\p{Extended_Pictographic}|\p{Emoji_Component}){1,12}$/u.test(text) && !/^[\d#*]+$/.test(text) && [...new Intl.Segmenter().segment(text)].length <= 3
+
+/** Onde começa e acaba cada trecho de `text` que a busca do celular teria achado: o começo de uma palavra. */
+export function matches(text: string, query: string): [number, number][] {
+  const origins: number[] = []
+  let flat = ""
+  let at = 0
+  for (const letter of text) {
+    const simple = plain(letter)
+    for (let index = 0; index < simple.length; index++) origins.push(at)
+    flat += simple
+    at += letter.length
+  }
+  origins.push(text.length)
+  const found: [number, number][] = []
+  for (const term of new Set(plain(query).split(/\s+/).filter(Boolean))) {
+    const inWord = /^\p{L}/u.test(term)
+    for (let from = flat.indexOf(term); from >= 0; from = flat.indexOf(term, from + 1)) {
+      if (inWord && from > 0 && /[\p{L}\p{N}]/u.test(flat[from - 1])) continue
+      found.push([origins[from], origins[from + term.length]])
+    }
+  }
+  return found
+}

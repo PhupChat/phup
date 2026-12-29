@@ -21,10 +21,12 @@ internal class Ask(
     val to: List<String> = emptyList(),
     /** Repetir um envio com a mesma chave não manda duas vezes. */
     val key: String = "",
-    /** O que ler de uma mensagem: `file`, `poster` ou `link`. */
+    /** O que ler de uma mensagem: `file`, `poster` ou `link`. Ou o que listar da conversa: veja [sharedIn]. */
     val part: String = "file",
     val offset: Long = 0,
     val file: AskFile? = null,
+    /** Ligar ou desligar uma escolha. */
+    val on: Boolean = false,
 )
 
 @Serializable
@@ -95,7 +97,15 @@ internal class ListMirror {
 }
 
 @Serializable
-internal class PagePerson(val name: String, val username: String?, val photo: String?, val admin: Boolean = false, val me: Boolean = false)
+internal class PagePerson(
+    val name: String,
+    val username: String?,
+    val photo: String?,
+    val admin: Boolean = false,
+    val me: Boolean = false,
+    /** Um agente de IA. */
+    val agent: Boolean = false,
+)
 
 @Serializable
 internal class PageChat(
@@ -118,6 +128,8 @@ internal class PageChat(
     val at: Long,
     /** Por que não dá para escrever aqui. */
     val closed: String?,
+    /** O nome que a pessoa escolheu, se a lista mostra o da agenda do celular. */
+    val ownName: String? = null,
     val people: List<PagePerson> = emptyList(),
 )
 
@@ -173,6 +185,30 @@ internal class PageMessage(
 @Serializable
 internal class PageFound(val chat: String, val message: String, val excerpt: String, val author: String?, val at: Long)
 
+/** Algo já mandado na conversa. Em [link], o endereço, que pode ser um de vários da mesma mensagem. */
+@Serializable
+internal class PageSharedItem(val id: String, val message: PageMessage, val link: PageLink? = null)
+
+@Serializable
+internal class PageShared(val items: List<PageSharedItem>, /** Há mais antigos no celular. */ val more: Boolean)
+
+/** As fotos e os vídeos, os áudios, os arquivos ou os links da conversa, do mais novo para o mais antigo. */
+internal fun Chat.sharedIn(shelf: String): Sequence<PageSharedItem> {
+    fun of(wanted: (Content) -> Boolean) =
+        messages.asReversed().asSequence().filter { wanted(it.content) }.map { PageSharedItem(it.id, it.toPage()) }
+    return when (shelf) {
+        "photos" -> of { it is Content.Photo && it.file is MediaFile.Ready || it is Content.Video && it.file is MediaFile.Ready }
+        "audios" -> of { it is Content.Audio && it.file is MediaFile.Ready }
+        "files" -> of { it is Content.File && it.file != MediaFile.Gone }
+        "links" -> sharedLinks().asSequence().map {
+            val shown = it.preview
+            val link = PageLink(it.url, shown?.title.orEmpty(), shown?.description.orEmpty(), shown?.picture != null, 1f)
+            PageSharedItem(it.message.id, it.message.toPage(), link)
+        }
+        else -> emptySequence()
+    }
+}
+
 /** Uma foto vai pelo nome do arquivo, que muda junto com ela. A página nunca vê um caminho deste aparelho. */
 internal fun photoName(path: String?) = path?.substringAfterLast('/')
 
@@ -200,7 +236,8 @@ internal fun Chat.toPage(settings: AlertSettings, late: Boolean, now: Long) = Pa
         late -> "Confirme a sua idade no celular para voltar a escrever."
         else -> null
     },
-    people = group?.members.orEmpty().map { PagePerson(it.name, it.username, photoName(it.photo), it.admin, it.isMe) },
+    ownName = contact.ownName.takeIf { contact.phone != null && it != contact.name },
+    people = group?.members.orEmpty().map { PagePerson(it.name, it.username, photoName(it.photo), it.admin, it.isMe, it.isAgent) },
 )
 
 private const val MAX_PREVIEW = 160

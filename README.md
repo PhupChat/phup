@@ -67,6 +67,7 @@ O navegador trabalha **por meio do celular**, que precisa estar ligado e com int
 - A cada visita, os dois lados sorteiam números e tiram deles chaves novas (HKDF-SHA256). Os pacotes vão com AES-256-GCM e numerados: um repetido, alterado ou fora de ordem não abre. Quem roubar a chave da ligação e tiver gravado os pacotes consegue abri-los: não há sigilo futuro entre o navegador e o celular, como há entre os celulares.
 - O servidor repassa os pacotes e não guarda nenhum. A ligação vence depois de 30 dias sem uso, e cada conta pode ter 4.
 - O código só vale na tela própria do app, que pede uma confirmação. O leitor de QR code dos amigos não o aceita, para ninguém ligar um navegador por engano.
+- Os detalhes de uma conversa e a pesquisa nela também vêm do celular, a cada pedido. Um app mais antigo que a página avisa que precisa ser atualizado.
 - Nenhuma mensagem fica guardada no navegador. Fechar a página apaga tudo, menos a ligação.
 
 Por enquanto, a página não faz chamadas nem mostra momentos, não grava áudio, não manda stickers e não administra grupos. Um vídeo escolhido no computador vai como arquivo, sem ser comprimido.

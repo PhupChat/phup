@@ -127,7 +127,7 @@ function Reactions({ chat, message }: { chat: string; message: MessageItem }) {
 
 export function Words({ text, styles = [] }: { text: string; styles?: Style[] }) {
   return (
-    <span className="break-words whitespace-pre-wrap">
+    <span data-words className="break-words whitespace-pre-wrap">
       {pieces(text, styles).map((piece, at) => {
         const look = cn(piece.bold && "font-semibold", piece.italic && "italic")
         return piece.url ? (
@@ -303,7 +303,7 @@ function Picture({ chat, message, file, onView }: { chat: string; message: Messa
 /** O áudio que está tocando: outro que comece o faz parar. */
 let playing: HTMLAudioElement | null = null
 
-function Audio({ chat, message, file }: { chat: string; message: string; file: FileInfo }) {
+export function Audio({ chat, message, file }: { chat: string; message: string; file: FileInfo }) {
   const player = useRef<HTMLAudioElement | null>(null)
   const [state, setState] = useState<"stopped" | "loading" | "playing">("stopped")
   const [at, setAt] = useState(0)
@@ -370,7 +370,7 @@ function Audio({ chat, message, file }: { chat: string; message: string; file: F
   )
 }
 
-function Document({ chat, message, file }: { chat: string; message: string; file: FileInfo }) {
+export function Document({ chat, message, file }: { chat: string; message: string; file: FileInfo }) {
   const [progress, setProgress] = useState<number | null>(null)
   const name = file.name || "arquivo"
   const open = async () => {
@@ -425,9 +425,11 @@ function Place({ text, place }: { text: string; place: NonNullable<MessageItem["
   )
 }
 
+export const isWeb = (url: string) => /^https?:\/\//i.test(url)
+
 function LinkCard({ chat, message, link }: { chat: string; message: string; link: NonNullable<MessageItem["link"]> }) {
   const picture = useFile("file", link.picture ? { chat, message, part: "link" } : null)
-  if (!/^https?:\/\//i.test(link.url)) return null
+  if (!isWeb(link.url)) return null
   return (
     <a href={link.url} target="_blank" rel="noopener noreferrer" className="mb-1.5 block w-80 max-w-full overflow-hidden rounded-xl bg-foreground/5">
       {link.picture && (
@@ -443,7 +445,7 @@ function LinkCard({ chat, message, link }: { chat: string; message: string; link
   )
 }
 
-const quotable = (message: MessageItem) => !["call", "erased", "unreadable"].includes(message.kind) && message.delivery !== "pending" && message.delivery !== "failed"
+export const quotable = (message: MessageItem) => !["call", "erased", "unreadable"].includes(message.kind) && message.delivery !== "pending" && message.delivery !== "failed"
 
 function Actions({ chat, message, onDraft, onForward }: Pick<Props, "chat" | "message" | "onDraft" | "onForward">) {
   const canQuote = quotable(message) && !chat.closed

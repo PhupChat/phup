@@ -231,6 +231,38 @@ class BrowsersTest {
     }
 
     @Test
+    fun `detalhes, favorito e busca em uma conversa`() = runTest {
+        val (ana, beto, page) = linked()
+        repeat(32) { beto.say("veja https://exemplo.com/$it") }
+        beto.say("Amanhã no sábado?")
+        advanceTimeBy(5_000)
+
+        val links = page.ask("shared", "chat" to CHAT, "part" to "links")
+        val rest = page.ask("shared", "chat" to CHAT, "part" to "links", "offset" to 30)
+        val none = page.ask("shared", "chat" to CHAT, "part" to "photos")
+        val lost = page.ask("shared", "chat" to "outra", "part" to "links")
+        advanceTimeBy(100)
+        fun shared(id: Long) = page.reply(id).getValue("value").jsonObject
+        fun urls(id: Long) = shared(id).getValue("items").jsonArray.map { it.jsonObject.getValue("link").jsonObject.text("url") }
+        assertEquals("true", shared(links).text("more"))
+        assertEquals((31 downTo 2).map { "https://exemplo.com/$it" }, urls(links))
+        assertEquals("false", shared(rest).text("more"))
+        assertEquals(listOf("https://exemplo.com/1", "https://exemplo.com/0"), urls(rest))
+        assertEquals(0, shared(none).getValue("items").jsonArray.size)
+        assertNotNull(page.reply(lost).error)
+
+        page.ask("favorite", "chat" to CHAT, "on" to true)
+        advanceTimeBy(500)
+        assertEquals("true", page.list("chats").single().text("favorite"))
+
+        val here = page.ask("search", "text" to "sabado", "chat" to CHAT)
+        val elsewhere = page.ask("search", "text" to "sabado", "chat" to "outra")
+        advanceTimeBy(100)
+        assertEquals(ana.messages.last().id, page.reply(here).getValue("value").jsonArray.single().jsonObject.text("message"))
+        assertEquals(0, page.reply(elsewhere).getValue("value").jsonArray.size)
+    }
+
+    @Test
     fun `arquivo vai e volta em pedacos`() = runTest {
         val (ana, beto, page) = linked()
         val bytes = Crypto.randomBytes(100_000)

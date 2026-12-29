@@ -292,7 +292,9 @@ class Browsers(
                 }
                 "download" -> repository.download(ask.chat, ask.message)
                 "start" -> return json(repository.startChat(ask.text))
-                "search" -> return json(search(ask.text))
+                "search" -> return json(search(ask.text, ask.chat))
+                "shared" -> return json(shared(ask))
+                "favorite" -> repository.setFavorite(ask.chat, ask.on)
                 "photo" -> read(ask, photoNamed(ask.text))
                 "file" -> read(ask, find(ask.chat, ask.message)?.pathOf(ask.part))
                 "upload" -> upload(ask)
@@ -342,11 +344,20 @@ class Browsers(
             if (past.size > MAX_PAST) past.removeFirst()
         }
 
-        private suspend fun search(text: String): List<PageFound> {
+        /** Em todas as conversas ou, com [chatId], só naquela. */
+        private suspend fun search(text: String, chatId: String): List<PageFound> {
             val query = SearchQuery.of(text.take(100))
-            return repository.chats.value.search(query).take(MAX_FOUND).map {
+            val chats = repository.chats.value
+            val found = if (chatId.isEmpty()) chats.search(query).take(MAX_FOUND) else chats.filter { it.contact.id == chatId }.search(query).take(MAX_FOUND_IN_CHAT)
+            return found.map {
                 PageFound(it.chat.contact.id, it.message.id, query.excerpt(it.message).take(200), it.message.author, it.message.sentAt)
             }
+        }
+
+        private fun shared(ask: Ask): PageShared {
+            val chat = repository.chats.value.find { it.contact.id == ask.chat } ?: throw refusal("Esta conversa não está mais no celular.")
+            val next = chat.sharedIn(ask.part).drop(ask.offset.coerceIn(0, Int.MAX_VALUE.toLong()).toInt()).take(MAX_SHARED + 1).toList()
+            return PageShared(next.take(MAX_SHARED), more = next.size > MAX_SHARED)
         }
 
         private fun photoNamed(name: String): String? {
@@ -463,6 +474,8 @@ class Browsers(
         const val MAX_WORDS = 4_000
         const val MAX_LEGEND = 1_000
         const val MAX_FOUND = 50
+        const val MAX_FOUND_IN_CHAT = 200
+        const val MAX_SHARED = 30
         const val MAX_UPLOADS = 4
         const val MAX_PAST = 300
         const val MAX_SIDE = 20_000

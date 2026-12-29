@@ -107,3 +107,9 @@
     scrollbar-color: var(--input) transparent;
   }
 }
+
+/* O que a pesquisa na conversa encontrou. */
+::highlight(achados) {
+  background-color: #ffd873;
+  color: #10233f;
+}
