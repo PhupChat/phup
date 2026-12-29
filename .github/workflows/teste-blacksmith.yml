@@ -1,6 +1,6 @@
 name: Teste da Blacksmith
 
-# Temporário, só nesta branch: confere os Macs da Blacksmith. Não usa nenhum segredo.
+# Temporário, só nesta branch: os mesmos passos do ios.yml nos Macs da Blacksmith, sem segredos e sem enviar à Apple.
 on:
   push:
     branches: [claude/project-thread-qq4bmw]
@@ -9,15 +9,162 @@ permissions:
   contents: read
 
 jobs:
-  olhar:
-    strategy:
-      matrix:
-        mac: [blacksmith-6vcpu-macos-15, blacksmith-6vcpu-macos-26]
-    runs-on: ${{ matrix.mac }}
-    timeout-minutes: 5
+  simulador:
+    # Os Macs com macOS 26 são o padrão do GitHub e faltam com frequência. Este também tem o Xcode 26.
+    runs-on: blacksmith-6vcpu-macos-15
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
-      - run: |
-          sw_vers; sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize; df -h / | tail -1
-          ls -d /Applications/Xcode*; xcodebuild -version; xcode-select -p
-          for t in brew rustup cargo java jq xcodegen; do echo "$t: $(command -v $t || echo falta)"; done
-          xcrun simctl list runtimes
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ hashFiles('android/gradle/libs.versions.toml') }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: |
+            crypto
+            server
+      - name: Compilar a criptografia
+        run: ios/crypto.sh
+      - name: Testar a rede do iPhone
+        run: |
+          python3 ios/servidor_teste.py &
+          cd android && ./gradlew :app:iosSimulatorArm64Test
+      # Os Macs demoram a sair: uma falha acima não impede de ver as de baixo.
+      # Sem um repasse de verdade no ar, as chamadas do teste usam o caminho direto.
+      - name: Subir um servidor de teste
+        if: "!cancelled()"
+        run: |
+          brew install postgresql@17
+          pg="$(brew --prefix postgresql@17)/bin"
+          "$pg/initdb" -D "$RUNNER_TEMP/banco" -U postgres --auth=trust > /dev/null
+          "$pg/pg_ctl" -D "$RUNNER_TEMP/banco" -o "-p 5432" -l "$RUNNER_TEMP/banco.log" -w start
+          cargo build --locked --manifest-path server/Cargo.toml
+          DATABASE_URL=postgres://postgres@localhost:5432/postgres PHUP_SECRET=$(openssl rand -hex 32) PHUP_DEV_LOG_CODES=1 NO_COLOR=1 \
+            TURN_HOST=localhost TURN_SECRET=$(openssl rand -hex 32) \
+            nohup server/target/debug/phup-server > /tmp/servidor.log 2>&1 &
+          for _ in $(seq 300); do curl -so /dev/null http://localhost:8080/ && exit 0; sleep 1; done
+          cat /tmp/servidor.log; exit 1
+      - name: Criar o projeto do Xcode
+        if: "!cancelled()"
+        working-directory: ios
+        run: |
+          brew install xcodegen
+          xcodegen
+          # O Xcode Cloud usa o projeto que está no repositório. Outra versão do XcodeGen pode escrever diferente sem ser erro.
+          if ! git diff --exit-code -- .; then
+            aviso="O Phup.xcodeproj não acompanha o project.yml ou os arquivos de ios/. Rode xcodegen e mande o resultado."
+            if ! xcodegen --version | grep -qF 2.49.1; then echo "::warning::$aviso"; else echo "::error::$aviso"; exit 1; fi
+          fi
+      - name: Escolher um simulador
+        if: "!cancelled()"
+        run: |
+          id=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.name | startswith("iPhone"))] | last | .udid')
+          echo "SIMULADOR=$id" >> "$GITHUB_ENV"
+          xcrun simctl boot "$id"
+      - name: Compilar e testar
+        if: "!cancelled()"
+        working-directory: ios
+        env:
+          # O Xcode passa ao teste o que começa com TEST_RUNNER_, sem esse começo.
+          TEST_RUNNER_PHUP_SERVIDOR: http://localhost:8080
+          TEST_RUNNER_PHUP_REGISTRO: /tmp/servidor.log
+          TEST_RUNNER_PHUP_FOTOS: ${{ github.workspace }}
+        run: |
+          set -o pipefail
+          xcodebuild test -project Phup.xcodeproj -scheme Phup -destination "id=$SIMULADOR" \
+            -derivedDataPath build CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
+      - name: Mostrar os erros no commit
+        if: failure()
+        run: |
+          grep -hE '^e: |error:|What went wrong|Could not|failed' ios/build.log | sort -u | head -40 \
+            | while IFS= read -r line; do echo "::error::$line"; done
+      - name: Fotografar o app aberto
+        run: |
+          foto() {
+            xcrun simctl terminate "$SIMULADOR" br.com.kobbo.phup || true
+            SIMCTL_CHILD_PHUP_SERVIDOR="$2" xcrun simctl launch "$SIMULADOR" br.com.kobbo.phup
+            sleep 12
+            xcrun simctl io "$SIMULADOR" screenshot "iphone-$1.png"
+            # Se ele fechou sozinho, a foto mostraria só a tela inicial do iPhone.
+            xcrun simctl spawn "$SIMULADOR" launchctl list | grep br.com.kobbo.phup
+          }
+          # O teste deixou a conta da Ana neste simulador.
+          foto conta http://localhost:8080
+          # Com o app fora da tela, um aviso da Apple o acorda, e ele não pode fechar sozinho.
+          xcrun simctl launch "$SIMULADOR" com.apple.Preferences
+          echo '{"aps":{"alert":{"title":"Phup","body":"Nova mensagem"},"sound":"default","mutable-content":1,"content-available":1}}' > aviso.json
+          xcrun simctl push "$SIMULADOR" br.com.kobbo.phup aviso.json
+          sleep 8
+          xcrun simctl spawn "$SIMULADOR" launchctl list | grep br.com.kobbo.phup
+          xcrun simctl uninstall "$SIMULADOR" br.com.kobbo.phup
+          xcrun simctl install "$SIMULADOR" ios/build/Build/Products/Debug-iphonesimulator/Phup.app
+          foto entrada http://localhost:8080
+      - name: Deixar uma cópia pequena das fotos no registro
+        run: |
+          for foto in iphone-*.png; do
+            nome=$(basename "$foto" .png)
+            sips -s format jpeg -s formatOptions 70 --resampleWidth 700 "$foto" --out iphone.jpg
+            echo "FOTO-INICIO ${nome#iphone-}"; base64 -i iphone.jpg | fold -w 1000; echo "FOTO-FIM"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phup-iphone-telas
+          path: iphone-*.png
+          if-no-files-found: error
+
+  # O app que vai para o TestFlight, só na main. Quando o Xcode Cloud estiver no ar, a variável XCODE_CLOUD desliga isto. Veja o README.
+  testflight:
+    runs-on: blacksmith-6vcpu-macos-15
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/cache@v4
+        with:
+          path: ~/.konan
+          key: konan-${{ hashFiles('android/gradle/libs.versions.toml') }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: crypto
+      - name: Compilar a criptografia
+        run: ios/crypto.sh
+      - name: Gerar o app
+        working-directory: ios
+        run: |
+          set -o pipefail
+          # A versão final do código em Kotlin pede mais memória.
+          mkdir -p ~/.gradle && echo 'org.gradle.jvmargs=-Xmx5g -Dfile.encoding=UTF-8' >> ~/.gradle/gradle.properties
+          brew install xcodegen
+          xcodegen
+          # A assinatura entra só no envio, feita pela Apple. A loja recusa número repetido.
+          xcodebuild archive -project Phup.xcodeproj -scheme Phup -destination generic/platform=iOS \
+            -archivePath build/Phup.xcarchive CURRENT_PROJECT_VERSION=${{ github.run_number }}.${{ github.run_attempt }} \
+            CODE_SIGNING_ALLOWED=NO 2>&1 | tee build.log
+          app=build/Phup.xcarchive/Products/Applications/Phup.app
+          test -f "$app/PrivacyInfo.xcprivacy" && test -f "$app/Assets.car"
+          # A Apple recusa no envio um app que aceite o iPad sem girar a tela.
+          test "$(plutil -extract UIDeviceFamily json -o - "$app/Info.plist")" = "[1]"
+          du -sh "$app"
+          # Sem assinatura, as permissões do app se perdem, e com elas os avisos. Esta só as leva até o envio, que assina de novo.
+          for part in "$app"/Frameworks/*; do codesign --force --sign - "$part"; done
+          codesign --force --sign - --entitlements Phup/Phup.entitlements "$app"
+          codesign -d --entitlements - --xml "$app" | grep -q aps-environment
+      - name: Mostrar os erros no commit
+        if: failure()
+        run: |
+          grep -hE '^e: |error:|What went wrong|Could not|failed' ios/build.log | sort -u | head -40 \
+            | while IFS= read -r line; do echo "::error::$line"; done
