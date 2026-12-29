@@ -307,7 +307,7 @@ open ios/Phup.xcodeproj
 
 O `Phup.xcodeproj` sai do `ios/project.yml` e fica no repositório, porque o Xcode Cloud precisa achá-lo pronto. Mudou o `project.yml`, ou criou ou apagou um arquivo em `ios/`? Rode `brew install xcodegen && cd ios && xcodegen` e mande o projeto junto. O workflow "iPhone" avisa se ele ficar para trás.
 
-Sem Mac, o workflow "iPhone" compila, sobe um servidor de teste, põe duas contas para conversar no simulador e guarda fotos do app aberto. Se faltar Mac no GitHub, que desiste em 15 minutos, o workflow "Repetir o iPhone sem Mac" tenta de novo sozinho, até 5 vezes.
+Sem Mac, o workflow "iPhone" compila, sobe um servidor de teste, põe duas contas para conversar no simulador e guarda fotos do app aberto. Se faltar Mac no GitHub, que desiste em 15 minutos, o workflow "Repetir o iPhone sem Mac" tenta de novo sozinho, até 5 vezes. A 2ª e a 4ª tentativas usam um Mac da [Blacksmith](https://app.blacksmith.sh), que é pago por minuto depois da cota gratuita do mês.
 
 ### TestFlight
 

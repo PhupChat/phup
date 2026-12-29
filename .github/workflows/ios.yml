@@ -18,8 +18,9 @@ concurrency:
 
 jobs:
   simulador:
+    # Primeiro um Mac gratuito do GitHub. Se faltar, a 2ª e a 4ª tentativas usam um pago da Blacksmith, nunca para PR de fora.
     # Os Macs com macOS 26 são o padrão do GitHub e faltam com frequência. Este também tem o Xcode 26.
-    runs-on: macos-15
+    runs-on: ${{ contains(fromJSON('[2, 4]'), github.run_attempt) && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && 'blacksmith-6vcpu-macos-15' || 'macos-15' }}
     timeout-minutes: 60
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
@@ -39,6 +40,8 @@ jobs:
           workspaces: |
             crypto
             server
+      - name: Atualizar o Rust
+        run: rustup update stable --no-self-update && rustup default stable
       - name: Compilar a criptografia
         run: ios/crypto.sh
       - name: Testar a rede do iPhone
@@ -132,7 +135,7 @@ jobs:
   testflight:
     needs: simulador
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.XCODE_CLOUD == ''
-    runs-on: macos-15
+    runs-on: ${{ contains(fromJSON('[2, 4]'), github.run_attempt) && (github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository) && 'blacksmith-6vcpu-macos-15' || 'macos-15' }}
     timeout-minutes: 60
     env:
       DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
@@ -150,6 +153,8 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crypto
+      - name: Atualizar o Rust
+        run: rustup update stable --no-self-update && rustup default stable
       - name: Compilar a criptografia
         run: ios/crypto.sh
       - name: Gerar o app

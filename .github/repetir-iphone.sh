@@ -40,9 +40,10 @@ while true; do
   if [ "$attempt" -gt "$max" ]; then echo "::error::Sem Mac livre em $attempt tentativas. Repita mais tarde."; exit 1; fi
   if [ -n "${SIMULAR:-}" ]; then echo "Repetiria a tentativa $attempt de $branch."; exit 0; fi
 
-  # Cada vez espera um pouco mais: 5, 10, 15 minutos.
-  echo "Sem Mac na tentativa $attempt. Nova tentativa em $((attempt * 5)) minutos."
-  sleep $((attempt * 300))
+  # As tentativas pares usam os Macs da Blacksmith (veja o ios.yml) e não esperam. As outras voltam ao GitHub e dão um tempo.
+  espera=$(( attempt % 2 ? 0 : attempt * 5 ))
+  echo "Sem Mac na tentativa $attempt. Nova tentativa em $espera minutos."
+  sleep $((espera * 60))
   if ficou_velha; then echo "O PR foi fechado ou já há uma execução mais nova de $branch."; exit 0; fi
   # Alguém pode ter repetido à mão durante a espera.
   if [ "$(gh api "$repo/actions/runs/$RUN_ID" --jq .run_attempt)" = "$attempt" ]; then
