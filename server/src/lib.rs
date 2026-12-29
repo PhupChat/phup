@@ -12,6 +12,7 @@ pub mod didit;
 pub mod error;
 pub mod files;
 pub mod gifs;
+pub mod google;
 pub mod guardian;
 pub mod hub;
 pub mod keys;
@@ -22,6 +23,7 @@ pub mod panel;
 pub mod positions;
 pub mod push;
 pub mod safety;
+pub mod stores;
 pub mod users;
 pub mod web;
 
@@ -64,6 +66,8 @@ pub struct App {
     pub site: Arc<panel::Panel>,
     pub started: Instant,
     pub monitor: monitor::Monitor,
+    /// O que a Play Store e a App Store dizem do app.
+    pub stores: Arc<stores::Stores>,
 }
 
 pub fn router(app: App) -> Router {

@@ -12,6 +12,7 @@ use crate::{
     didit,
     gifs::Search,
     push::ApnsKey,
+    stores::AppleKey,
 };
 
 pub struct Config {
@@ -26,6 +27,8 @@ pub struct Config {
     pub fcm: Option<String>,
     /// Chave da Apple. Sem ela, não há notificações no iPhone.
     pub apns: Option<ApnsKey>,
+    /// Chave da App Store Connect. Sem ela, o painel não mostra o que há na App Store.
+    pub app_store: Option<AppleKey>,
     /// Serviço que liga os aparelhos nas chamadas.
     pub turn: Option<Turn>,
     /// `email:codigo` da conta de demonstração para a revisão da loja.
@@ -94,6 +97,15 @@ impl Config {
             mail,
             fcm: optional("FCM_SERVICE_ACCOUNT"),
             apns: optional("APNS_KEY").map(apns).transpose()?,
+            app_store: optional("APPSTORE_KEY")
+                .map(|key| {
+                    anyhow::Ok(AppleKey {
+                        key,
+                        key_id: required("APPSTORE_KEY_ID")?,
+                        issuer: required("APPSTORE_ISSUER_ID")?,
+                    })
+                })
+                .transpose()?,
             turn: optional("TURN_HOST")
                 .zip(optional("TURN_SECRET"))
                 .map(|(host, secret)| Turn { host, secret }),

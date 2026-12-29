@@ -24,6 +24,8 @@ const services: Record<ServiceName, [string, string]> = {
   search: ["Brave", "pesquisas dos agentes"],
   calendar: ["Google Agenda", "agendas ligadas aos agentes"],
   rates: ["Banco Central", "índices para os agentes"],
+  play_store: ["Google Play", "a tela Lojas"],
+  app_store: ["App Store", "a tela Lojas"],
 }
 
 const periods: [string, string][] = [

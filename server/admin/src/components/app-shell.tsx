@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query"
-import { ActivityIcon, FlagIcon, HistoryIcon, LayoutDashboardIcon, LogOutIcon, MoonIcon, ServerIcon, SunIcon, UsersIcon } from "lucide-react"
+import { ActivityIcon, FlagIcon, HistoryIcon, LayoutDashboardIcon, LogOutIcon, MoonIcon, ServerIcon, StoreIcon, SunIcon, UsersIcon } from "lucide-react"
 import { useEffect, type ReactNode } from "react"
 import { Link, useLocation } from "react-router"
 import { toast } from "sonner"
@@ -29,6 +29,7 @@ const links = [
   { path: "/", label: "Visão geral", icon: LayoutDashboardIcon },
   { path: "/denuncias", label: "Denúncias", icon: FlagIcon },
   { path: "/contas", label: "Contas", icon: UsersIcon },
+  { path: "/lojas", label: "Lojas", icon: StoreIcon },
   { path: "/monitoria", label: "Monitoria", icon: ActivityIcon },
   { path: "/registro", label: "Registro", icon: HistoryIcon },
   { path: "/sistema", label: "Sistema", icon: ServerIcon },
@@ -72,6 +73,7 @@ function Navigation({ email, active }: { email: string; active?: string }) {
   const overview = useOverview().data
   const badges: Record<string, [number, string]> = {
     "/denuncias": [overview?.totals.reports_open ?? 0, "abertas"],
+    "/lojas": [overview?.stores ?? 0, "esperam por você"],
     "/monitoria": [overview?.alerts ?? 0, "pedem atenção"],
   }
   const client = useQueryClient()

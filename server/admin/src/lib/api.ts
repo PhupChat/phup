@@ -80,6 +80,8 @@ export type Overview = {
   reasons: { reason: string; total: number }[]
   /** Quantos problemas a monitoria vê agora. */
   alerts: number
+  /** Quantas versões, nas lojas, esperam por alguém. */
+  stores: number
 }
 
 export type Account = {
@@ -171,7 +173,7 @@ export type System = {
   services: { notifications: boolean; calls: boolean; gifs: boolean; review: boolean }
 }
 
-export type ServiceName = "mail" | "firebase" | "apple" | "turn" | "documents" | "model" | "search" | "calendar" | "rates"
+export type ServiceName = "mail" | "firebase" | "apple" | "turn" | "documents" | "model" | "search" | "calendar" | "rates" | "play_store" | "app_store"
 
 export type MonitorAlert =
   | { kind: "disk" | "memory" | "cpu"; percent: number }
@@ -212,3 +214,34 @@ export type Monitor = {
   gaps: { from: number; to: number }[]
   problems: { id: string; level: "error" | "warn"; source: string; place: string; message: string; total: number; first_at: number; last_at: number }[]
 }
+
+export type StoreName = "play" | "apple"
+
+export type Stage = "draft" | "not_sent" | "waiting" | "review" | "rejected" | "withdrawn" | "approved" | "processing" | "live" | "unknown"
+
+export type StoreRelease = { track: "production" | "testing"; name: string; stage: Stage; since: number | null }
+
+export type Store = {
+  store: StoreName
+  configured: boolean
+  releases: StoreRelease[]
+  /** Só a App Store informa a nota. */
+  rating: number | null
+  ratings: number | null
+  checked_at: number | null
+  problem: "refused" | "failed" | null
+  detail: string | null
+}
+
+export type StoreReview = {
+  store: StoreName
+  id: string
+  rating: number
+  title: string | null
+  body: string
+  version: string | null
+  replied: boolean
+  written_at: number
+}
+
+export type Stores = { stores: Store[]; reviews: StoreReview[]; play_account: string | null }

@@ -9,7 +9,7 @@ use std::{
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use anyhow::{Context, bail};
+use anyhow::bail;
 use axum::{Json, extract::State, http::StatusCode};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
@@ -21,7 +21,7 @@ use crate::{
     App,
     auth::Session,
     error::{Error, Result},
-    monitor,
+    google, monitor,
 };
 
 const FCM: &str = "https://fcm.googleapis.com";
@@ -54,26 +54,10 @@ pub enum Outcome {
     Gone,
 }
 
-#[derive(Deserialize)]
-struct Account {
-    project_id: String,
-    client_email: String,
-    private_key: String,
-    token_uri: String,
-}
-
 pub struct Fcm {
     http: reqwest::Client,
     base: String,
-    account: Account,
-    key: EncodingKey,
-    access: tokio::sync::Mutex<Option<(String, Instant)>>,
-}
-
-#[derive(Deserialize)]
-struct Access {
-    access_token: String,
-    expires_in: u64,
+    account: google::Account,
 }
 
 impl Fcm {
@@ -82,61 +66,13 @@ impl Fcm {
     }
 
     pub fn with_base(account: &str, base: &str) -> anyhow::Result<Self> {
-        // Em base64, o JSON atravessa painéis e arquivos .env sem se estragar.
-        let decoded = STANDARD.decode(account.trim()).ok();
-        let account = match &decoded {
-            Some(bytes) => std::str::from_utf8(bytes).unwrap_or_default(),
-            None => account,
-        };
-        // O erro não pode citar o conteúdo, que é secreto e iria para o log.
-        let account: Account = serde_json::from_str(account).map_err(|_| {
-            anyhow::anyhow!("FCM_SERVICE_ACCOUNT não é uma conta de serviço do Firebase")
-        })?;
-        let key = EncodingKey::from_rsa_pem(account.private_key.as_bytes())
-            .map_err(|_| anyhow::anyhow!("a private_key de FCM_SERVICE_ACCOUNT é inválida"))?;
         Ok(Self {
             http: reqwest::Client::builder()
                 .timeout(Duration::from_secs(15))
                 .build()?,
             base: base.into(),
-            account,
-            key,
-            access: Default::default(),
+            account: google::Account::new(account, SCOPE)?,
         })
-    }
-
-    async fn access_token(&self) -> anyhow::Result<String> {
-        let mut cached = self.access.lock().await;
-        if let Some((token, expires)) = &*cached
-            && *expires > Instant::now()
-        {
-            return Ok(token.clone());
-        }
-        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-        let claims = json!({
-            "iss": self.account.client_email,
-            "scope": SCOPE,
-            "aud": self.account.token_uri,
-            "iat": now,
-            "exp": now + 3600,
-        });
-        let assertion = jsonwebtoken::encode(&Header::new(Algorithm::RS256), &claims, &self.key)?;
-        let access: Access = self
-            .http
-            .post(&self.account.token_uri)
-            .form(&[
-                ("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer"),
-                ("assertion", &assertion),
-            ])
-            .send()
-            .await?
-            .error_for_status()
-            .context("o Google recusou a conta de serviço")?
-            .json()
-            .await?;
-        let expires = Instant::now() + Duration::from_secs(access.expires_in.saturating_sub(60));
-        *cached = Some((access.access_token.clone(), expires));
-        Ok(access.access_token)
     }
 
     /// `kind` diz por quê: `wake` busca mensagens, e `browser` atende um navegador.
@@ -153,7 +89,7 @@ impl Fcm {
         let response = self
             .http
             .post(url)
-            .bearer_auth(self.access_token().await?)
+            .bearer_auth(self.account.access_token(&self.http).await?)
             .json(&body)
             .send()
             .await?;
@@ -162,7 +98,7 @@ impl Fcm {
             404 => Ok(Outcome::Gone),
             status => {
                 if status == 401 {
-                    *self.access.lock().await = None;
+                    self.account.forget().await;
                 }
                 bail!(
                     "o Firebase respondeu {status}: {}",
@@ -191,19 +127,21 @@ pub struct Apns {
     access: tokio::sync::Mutex<Option<(String, Instant)>>,
 }
 
+/// Lê um arquivo .p8, em base64 ou direto. Quem chama diz qual variável está errada, sem citar o
+/// conteúdo, que é secreto e iria para o log.
+pub fn apple_key(text: &str) -> Option<EncodingKey> {
+    let pem = STANDARD.decode(text.trim());
+    EncodingKey::from_ec_pem(&pem.unwrap_or_else(|_| text.into())).ok()
+}
+
 impl Apns {
     pub fn new(config: ApnsKey) -> anyhow::Result<Self> {
         Self::with_base(config, APNS)
     }
 
     pub fn with_base(config: ApnsKey, base: &str) -> anyhow::Result<Self> {
-        let pem = match STANDARD.decode(config.key.trim()) {
-            Ok(bytes) => bytes,
-            Err(_) => config.key.clone().into_bytes(),
-        };
-        // O erro não pode citar o conteúdo, que é secreto e iria para o log.
-        let key = EncodingKey::from_ec_pem(&pem)
-            .map_err(|_| anyhow::anyhow!("APNS_KEY não é uma chave .p8 da Apple"))?;
+        let key = apple_key(&config.key)
+            .ok_or_else(|| anyhow::anyhow!("APNS_KEY não é uma chave .p8 da Apple"))?;
         Ok(Self {
             http: reqwest::Client::builder()
                 .timeout(Duration::from_secs(15))
