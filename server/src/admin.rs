@@ -30,6 +30,7 @@ use crate::{
     hub::Event,
     monitor::{self, Service},
     push::Pusher,
+    stores,
 };
 
 const COOKIE_NAME: &str = "phup_admin";
@@ -55,6 +56,8 @@ pub fn router() -> Router<App> {
         .route("/log", get(log_page))
         .route("/system", get(system))
         .route("/monitor", get(monitor::page))
+        .route("/stores", get(stores::page))
+        .route("/stores/refresh", post(stores::refresh_now))
         .layer(middleware::from_fn(private))
 }
 
@@ -303,6 +306,7 @@ async fn overview(State(app): State<App>, _: Admin) -> Result<Json<Value>> {
         "days": days,
         "reasons": reasons,
         "alerts": monitor::alerts(&app).await?.len(),
+        "stores": stores::attention(&app).await?,
     })))
 }
 

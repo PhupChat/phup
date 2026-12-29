@@ -173,6 +173,7 @@ impl World {
             hub: Hub::default(),
             pusher: Pusher::Memory(Arc::default()),
             push_grace: Duration::from_millis(1),
+            stores: Default::default(),
             secret: "segredo-de-teste".into(),
             turn: None,
             gifs: None,

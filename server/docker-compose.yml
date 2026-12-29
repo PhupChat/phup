@@ -19,6 +19,9 @@ services:
       APNS_KEY: ${APNS_KEY:-}
       APNS_KEY_ID: ${APNS_KEY_ID:-}
       APNS_TEAM_ID: ${APNS_TEAM_ID:-}
+      APPSTORE_KEY: ${APPSTORE_KEY:-}
+      APPSTORE_KEY_ID: ${APPSTORE_KEY_ID:-}
+      APPSTORE_ISSUER_ID: ${APPSTORE_ISSUER_ID:-}
       TURN_HOST: ${TURN_HOST:-phup.com.br}
       TURN_SECRET: ${TURN_SECRET:-}
       REPORT_EMAIL: ${REPORT_EMAIL:-contato@kobbo.com.br}

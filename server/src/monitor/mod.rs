@@ -75,10 +75,12 @@ pub enum Service {
     Search,
     Calendar,
     Rates,
+    PlayStore,
+    AppStore,
 }
 
 impl Service {
-    const ALL: [Self; 9] = [
+    const ALL: [Self; 11] = [
         Self::Mail,
         Self::Firebase,
         Self::Apple,
@@ -88,6 +90,8 @@ impl Service {
         Self::Search,
         Self::Calendar,
         Self::Rates,
+        Self::PlayStore,
+        Self::AppStore,
     ];
 
     /// Como fica no banco. O mesmo nome que vai para o painel.
@@ -102,6 +106,8 @@ impl Service {
             Self::Search => "search",
             Self::Calendar => "calendar",
             Self::Rates => "rates",
+            Self::PlayStore => "play_store",
+            Self::AppStore => "app_store",
         }
     }
 }

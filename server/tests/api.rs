@@ -17,6 +17,7 @@ use phup_server::{
     positions,
     push::{Apns, ApnsKey, Fcm, Outcome, Pusher},
     router,
+    stores::{AppStore, AppleKey, PlayStore, Stores},
 };
 use reqwest::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -43,6 +44,10 @@ struct Person {
 
 impl Server {
     async fn start(db: PgPool) -> Self {
+        Self::start_with(db, Stores::default()).await
+    }
+
+    async fn start_with(db: PgPool, stores: Stores) -> Self {
         let mails = Arc::default();
         let pushes = Arc::default();
         let monitor = Monitor::default();
@@ -53,6 +58,7 @@ impl Server {
             hub: Hub::default(),
             pusher: Pusher::Memory(Arc::clone(&pushes)),
             push_grace: Duration::from_millis(300),
+            stores: stores.into(),
             secret: "segredo-de-teste".into(),
             turn: Some(Turn {
                 host: "turn.exemplo.com".into(),
@@ -1549,6 +1555,7 @@ async fn painel_so_abre_para_quem_administra(db: PgPool) {
         "/admin/log",
         "/admin/system",
         "/admin/monitor",
+        "/admin/stores",
     ];
     for path in paths {
         // A sessão do app não vale aqui.
@@ -2775,4 +2782,252 @@ async fn monitoria_espera_o_banco_voltar(db: PgPool) {
         .await
         .unwrap();
     assert_eq!(total, 2);
+}
+
+// Lojas
+
+/// As duas lojas de mentira, em um servidor só. O que cada endereço responde muda durante o teste.
+type Answers = Arc<Mutex<std::collections::HashMap<&'static str, (u16, Value)>>>;
+
+async fn fake_stores(answers: &Answers) -> String {
+    use axum::{Json, Router, extract::RawQuery, http::HeaderMap, http::Uri};
+
+    let answers = Arc::clone(answers);
+    let answer = async move |uri: Uri, RawQuery(query): RawQuery, headers: HeaderMap| {
+        let path = uri.path();
+        let query = query.unwrap_or_default();
+        if path == "/token" {
+            let access = json!({ "access_token": "acesso", "expires_in": 3600 });
+            return (StatusCode::OK, Json(access));
+        }
+        if path.starts_with("/androidpublisher/") {
+            assert!(path.contains("/v3/applications/br.com.kobbo.phup/"));
+            assert_eq!(headers["authorization"], "Bearer acesso");
+        } else if path.starts_with("/v1/") {
+            let access = headers["authorization"].to_str().unwrap();
+            let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD
+                .decode(access.split('.').nth(1).unwrap())
+                .unwrap();
+            let claims: Value = serde_json::from_slice(&claims).unwrap();
+            assert_eq!(claims["iss"], "EMISSOR");
+            assert_eq!(claims["aud"], "appstoreconnect-v1");
+            let life = claims["exp"].as_i64().unwrap() - claims["iat"].as_i64().unwrap();
+            assert!(life <= 20 * 60);
+        } else {
+            // A busca pública não leva chave nenhuma.
+            assert!(!headers.contains_key("authorization"));
+        }
+        let mut name = path.rsplit('/').find(|part| *part != "releases").unwrap();
+        if query.contains("token=segunda") {
+            name = "segunda";
+        }
+        let (status, body) = answers.lock().unwrap()[name].clone();
+        (StatusCode::from_u16(status).unwrap(), Json(body))
+    };
+    let router = Router::new().fallback(answer);
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
+    base
+}
+
+/// Uma chave de teste, no formato das do Google e da Apple.
+fn private_key(kind: &str, option: &str) -> String {
+    let openssl = std::process::Command::new("openssl")
+        .args(["genpkey", "-algorithm", kind, "-pkeyopt", option])
+        .output()
+        .unwrap();
+    String::from_utf8(openssl.stdout).unwrap()
+}
+
+#[sqlx::test]
+async fn painel_mostra_as_duas_lojas(db: PgPool) {
+    // Sem as chaves, a tela só diz o que falta.
+    let server = Server::start(db.clone()).await;
+    let boss = Boss::enter(&server).await;
+    let page = boss.get("/stores").await;
+    assert_eq!(page["stores"][0]["configured"], false);
+    assert_eq!(page["play_account"], Value::Null);
+
+    let release = |name: &str, state: &str| json!({ "releaseName": name, "releaseLifecycleState": format!("RELEASE_LIFECYCLE_STATE_{state}") });
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let play_review = |id: &str, stars: i64, replied: bool| {
+        let mut comments = vec![json!({ "userComment": {
+            "text": "\tBom", "starRating": stars, "appVersionName": "1.4.0",
+            "lastModified": { "seconds": (now - 3600).to_string(), "nanos": 5 },
+        }})];
+        if replied {
+            comments.push(json!({ "developerComment": { "text": "Obrigado" } }));
+        }
+        json!({ "reviewId": id, "authorName": "Fulana de Tal", "comments": comments })
+    };
+    let version = |name: &str, state: &str, build: &str| {
+        json!({
+            "id": name, "attributes": { "versionString": name, "appVersionState": state },
+            "relationships": { "build": { "data": { "type": "builds", "id": build } } },
+        })
+    };
+    let answers = Answers::default();
+    let set = |name: &'static str, status: u16, body: Value| {
+        answers.lock().unwrap().insert(name, (status, body));
+    };
+    set(
+        "production",
+        200,
+        json!({ "releases": [release("69 (1.4.0)", "PUBLISHED"), release("80 (1.5.0)", "IN_REVIEW")] }),
+    );
+    // Uma trilha vazia vem sem o campo.
+    set("internal", 200, json!({}));
+    set(
+        "reviews",
+        200,
+        json!({ "reviews": [play_review("g1", 5, true)], "tokenPagination": { "nextPageToken": "segunda" } }),
+    );
+    set(
+        "segunda",
+        200,
+        json!({ "reviews": [play_review("g2", 2, false)] }),
+    );
+    set(
+        "appStoreVersions",
+        200,
+        json!({
+            "data": [version("1.1", "WAITING_FOR_REVIEW", "b2"), version("1.0", "REPLACED_WITH_NEW_VERSION", "b1")],
+            "included": [{ "id": "b2", "attributes": { "version": "82.2" } }],
+        }),
+    );
+    set(
+        "builds",
+        200,
+        json!({
+            "data": [{
+                "id": "b3", "attributes": { "version": "89.2", "processingState": "VALID" },
+                "relationships": { "preReleaseVersion": { "data": { "type": "preReleaseVersions", "id": "p1" } } },
+            }],
+            "included": [{ "id": "p1", "attributes": { "version": "1.1" } }],
+        }),
+    );
+    set(
+        "customerReviews",
+        200,
+        json!({ "data": [{
+            "id": "a1",
+            "attributes": {
+                "rating": 4, "title": "Gostei", "body": "Leve", "reviewerNickname": "Fulana de Tal",
+                "createdDate": "2026-12-20T08:10:34-08:00", "territory": "BRA",
+            },
+            "relationships": { "response": { "data": null } },
+        }]}),
+    );
+    set(
+        "lookup",
+        200,
+        json!({ "results": [{ "averageUserRating": 4.5, "userRatingCount": 12 }] }),
+    );
+
+    let base = fake_stores(&answers).await;
+    let account = json!({
+        "project_id": "phup-teste",
+        "client_email": "phup@exemplo.com",
+        "private_key": private_key("RSA", "rsa_keygen_bits:2048"),
+        "token_uri": format!("{base}/token"),
+    });
+    let account = b64(&account.to_string());
+    let pem = private_key("EC", "ec_paramgen_curve:P-256");
+    // Um servidor novo consulta de novo, sem esperar o descanso entre dois pedidos.
+    let look = async || {
+        let key = AppleKey {
+            key: b64(&pem),
+            key_id: "CHAVE".into(),
+            issuer: "EMISSOR".into(),
+        };
+        let stores = Stores::new(
+            Some(PlayStore::with_base(&account, &base).unwrap()),
+            Some(AppStore::with_base(key, &base, &base).unwrap()),
+        );
+        let server = Server::start_with(db.clone(), stores).await;
+        let boss = Boss::enter_again(&server, &db).await;
+        let (status, page) = boss.call(Method::POST, "/stores/refresh", json!({})).await;
+        assert_eq!(status, 200, "{page}");
+        assert_eq!(boss.get("/stores").await, page);
+        let waiting = boss.get("/overview").await["stores"].clone();
+        (page, waiting)
+    };
+
+    let (page, waiting) = look().await;
+    let (play, apple) = (&page["stores"][0], &page["stores"][1]);
+    assert_eq!(
+        play["releases"],
+        json!([
+            { "track": "production", "name": "69 (1.4.0)", "stage": "live", "since": null },
+            { "track": "production", "name": "80 (1.5.0)", "stage": "review", "since": null },
+        ])
+    );
+    assert_eq!(
+        apple["releases"],
+        json!([
+            { "track": "production", "name": "1.1 (82.2)", "stage": "waiting", "since": null },
+            { "track": "testing", "name": "1.1 (89.2)", "stage": "live", "since": null },
+        ])
+    );
+    assert_eq!(
+        (&apple["rating"], &apple["ratings"]),
+        (&json!(4.5), &json!(12))
+    );
+    assert_eq!(
+        (&play["problem"], &apple["problem"]),
+        (&Value::Null, &Value::Null)
+    );
+    assert_eq!(page["play_account"], "phup@exemplo.com");
+    assert_eq!(waiting, 0);
+    let reviews = page["reviews"].as_array().unwrap();
+    let ids: Vec<_> = reviews.iter().map(|r| r["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["g1", "g2", "a1"]);
+    assert_eq!(
+        (&reviews[0]["body"], &reviews[0]["replied"]),
+        (&json!("Bom"), &json!(true))
+    );
+    assert_eq!(reviews[2]["replied"], false);
+    // O nome de quem escreveu não fica aqui.
+    assert!(!page.to_string().contains("Fulana"));
+
+    // Uma versão recusada pede atenção, e uma avaliação apagada na loja some daqui.
+    set(
+        "production",
+        200,
+        json!({ "releases": [release("69 (1.4.0)", "PUBLISHED"), release("80 (1.5.0)", "NOT_APPROVED")] }),
+    );
+    set(
+        "reviews",
+        200,
+        json!({ "reviews": [play_review("g1", 1, true)] }),
+    );
+    let (page, waiting) = look().await;
+    let releases = &page["stores"][0]["releases"];
+    assert_eq!(releases[0]["since"], Value::Null);
+    assert_eq!(releases[1]["stage"], "rejected");
+    assert!(releases[1]["since"].is_i64());
+    assert_eq!(waiting, 1);
+    assert_eq!(page["reviews"].as_array().unwrap().len(), 2);
+    assert_eq!(page["reviews"][0]["rating"], 1);
+
+    // Sem permissão, a tela mostra a resposta da loja e o que já sabia. Fora do ar, também.
+    let denied = "The caller does not have permission";
+    set(
+        "reviews",
+        403,
+        json!({ "error": { "code": 403, "message": denied } }),
+    );
+    set("builds", 500, json!({}));
+    let (page, _) = look().await;
+    let (play, apple) = (&page["stores"][0], &page["stores"][1]);
+    assert_eq!(play["problem"], "refused");
+    assert!(play["detail"].as_str().unwrap().contains(denied));
+    assert_eq!(play["releases"].as_array().unwrap().len(), 2);
+    assert_eq!(apple["problem"], "failed");
+    assert_eq!(apple["releases"].as_array().unwrap().len(), 2);
+    assert_eq!(page["reviews"].as_array().unwrap().len(), 2);
 }

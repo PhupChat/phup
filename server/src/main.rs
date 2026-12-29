@@ -14,6 +14,7 @@ use phup_server::{
     monitor::{self, Monitor},
     panel::Panel,
     positions, push, router, safety,
+    stores::{self, AppStore, PlayStore, Stores},
 };
 use sqlx::postgres::PgPoolOptions;
 use tokio::{net::TcpListener, signal::unix};
@@ -48,6 +49,10 @@ async fn main() -> anyhow::Result<()> {
     if config.apns.is_none() {
         tracing::info!("sem APNS_KEY: as notificações do iPhone estão desligadas");
     }
+    let stores = Stores::new(
+        config.fcm.as_deref().map(PlayStore::new).transpose()?,
+        config.app_store.map(AppStore::new).transpose()?,
+    );
     let pusher = push::Pusher::new(
         config
             .fcm
@@ -77,6 +82,9 @@ async fn main() -> anyhow::Result<()> {
             }
             if let Err(error) = monitor::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar a monitoria antiga: {error:?}");
+            }
+            if let Err(error) = stores::delete_expired(&cleaner).await {
+                tracing::warn!("falha ao apagar avaliações antigas das lojas: {error:?}");
             }
             if let Err(error) = positions::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar posições vencidas: {error:?}");
@@ -124,6 +132,7 @@ async fn main() -> anyhow::Result<()> {
         site: site.into(),
         started: Instant::now(),
         monitor,
+        stores: stores.into(),
         db,
         mailer: Mailer::new(config.mail)?,
         hub: Hub::default(),
@@ -143,6 +152,10 @@ async fn main() -> anyhow::Result<()> {
     // Mesmo desligados, eles recebem as mensagens: sem isso, elas nunca sairiam da fila.
     tokio::spawn(agents::worker::run(app.clone()));
     tokio::spawn(monitor::run(app.clone()));
+    // Só o painel mostra as lojas.
+    if !app.admins.is_empty() {
+        tokio::spawn(stores::run(app.clone()));
+    }
     let listener = TcpListener::bind(("0.0.0.0", config.port)).await?;
     tracing::info!("Phup ouvindo na porta {}", config.port);
     let service = router(app).into_make_service_with_connect_info::<SocketAddr>();

@@ -162,6 +162,8 @@ fn is_configured(app: &App, service: Service) -> bool {
         Service::Turn => app.turn.is_some(),
         Service::Documents => app.documents.is_some(),
         Service::Model | Service::Rates => app.agents.mind.is_some(),
+        Service::PlayStore => app.stores.play.is_some(),
+        Service::AppStore => app.stores.apple.is_some(),
         Service::Search => app.agents.mind.is_some() && app.agents.web.is_some(),
         Service::Calendar => app.agents.mind.is_some() && app.agents.google.is_some(),
     }

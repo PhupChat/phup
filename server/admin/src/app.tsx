@@ -10,6 +10,7 @@ import { AccountsPage } from "@/pages/accounts"
 import { LogPage } from "@/pages/log"
 import { LoginPage } from "@/pages/login"
 import { ReportsPage } from "@/pages/reports"
+import { StoresPage } from "@/pages/stores"
 import { SystemPage } from "@/pages/system"
 
 // Os gráficos são a parte mais pesada, e só estas telas os usam.
@@ -74,6 +75,7 @@ export function App() {
             </Suspense>
           }
         />
+        <Route path="lojas" element={<StoresPage />} />
         <Route path="registro" element={<LogPage />} />
         <Route path="sistema" element={<SystemPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />

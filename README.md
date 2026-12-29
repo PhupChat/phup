@@ -172,6 +172,13 @@ O painel mostra os números do serviço, as denúncias e as contas, e permite su
 - Ela roda dentro do servidor. Se ele cair, a tela cai junto, e a queda aparece em "Fora do ar" quando ele voltar. Ela não vê falhas dentro do app nos celulares.
 - Para medir outro serviço de fora, envolva a chamada com `app.monitor.watch(Service::..., ...)`.
 
+**Lojas.** Mostra as versões do Google Play e da App Store, em que pé está a revisão de cada uma e as avaliações, consultadas a cada 15 minutos. Uma versão recusada, ou que espera alguém enviar ou liberar, vira um número ao lado de Lojas no menu. O servidor só lê: publicar, responder e declarar continuam nos sites das lojas.
+
+- **Google Play.** Usa a conta de serviço de `FCM_SERVICE_ACCOUNT`. No Play Console, em Usuários e permissões, convide o e-mail dela só para o Phup, com as permissões de ver informações do app e de responder a avaliações, que o Google [exige até para ler](https://developers.google.com/android-publisher/reply-to-reviews). Não dê as de publicar. A Google Play Developer API precisa estar ativa no projeto, o que o `preparar-google.sh` já faz.
+- **App Store.** Em Users and Access > Integrations, crie uma chave de equipe com o acesso Developer e preencha `APPSTORE_KEY` (o `.p8` em base64), `APPSTORE_KEY_ID` e `APPSTORE_ISSUER_ID` no servidor. Não use a chave Admin que está no GitHub: ela dá acesso à conta toda.
+- **O que não dá para ver.** O Google só entrega avaliações com comentário e da última semana, e não informa a nota média nem, aqui, a porcentagem de uma publicação parcial. A Apple não entrega o motivo de uma recusa.
+- As avaliações ficam no nosso banco por até um ano, sem o nome de quem escreveu, e somem se forem apagadas na loja enquanto ainda aparecem na consulta.
+
 O código está em `server/admin`: React, Tailwind e os componentes do [shadcn/ui](https://ui.shadcn.com). O `Dockerfile` já o compila junto com o servidor. Para mexer nele:
 
 ```sh
