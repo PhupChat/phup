@@ -71,7 +71,7 @@ fun PhupNavigation(
                 onGuardian = { nav.navigate("guardian") { launchSingleTop = true } },
                 onAge = openAge,
                 onPrivacy = { nav.navigate("privacy") { launchSingleTop = true } },
-                onNewGroup = { nav.navigate("group/new") { launchSingleTop = true } },
+                onNewGroup = { nav.navigate("newgroup") { launchSingleTop = true } },
                 onMyCode = { nav.navigate("code") { launchSingleTop = true } },
                 onBrowsers = { nav.navigate("browsers") { launchSingleTop = true } },
                 onScan = { nav.navigate("scan") { launchSingleTop = true } },
@@ -161,7 +161,8 @@ fun PhupNavigation(
             BackupScreen(repository, nav::popBackStack) { nav.navigate("restore") { launchSingleTop = true } }
         }
         composable("restore") { RestoreScreen(repository, nav::popBackStack) }
-        composable("group/new") {
+        // Fora de "group/": no iPhone, um endereço com {id} ganha de um exato, e abriria os dados de um grupo que não existe.
+        composable("newgroup") {
             NewGroupScreen(repository, nav::popBackStack) { nav.navigate("chat/$it") { popUpTo("home") } }
         }
         composable("group/{id}") { entry ->
