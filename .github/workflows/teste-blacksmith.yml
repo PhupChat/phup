@@ -1,0 +1,23 @@
+name: Teste da Blacksmith
+
+# Temporário, só nesta branch: confere os Macs da Blacksmith. Não usa nenhum segredo.
+on:
+  push:
+    branches: [claude/project-thread-qq4bmw]
+
+permissions:
+  contents: read
+
+jobs:
+  olhar:
+    strategy:
+      matrix:
+        mac: [blacksmith-6vcpu-macos-15, blacksmith-6vcpu-macos-26]
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 5
+    steps:
+      - run: |
+          sw_vers; sysctl -n machdep.cpu.brand_string hw.ncpu hw.memsize; df -h / | tail -1
+          ls -d /Applications/Xcode*; xcodebuild -version; xcode-select -p
+          for t in brew rustup cargo java jq xcodegen; do echo "$t: $(command -v $t || echo falta)"; done
+          xcrun simctl list runtimes
