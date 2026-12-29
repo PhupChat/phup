@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
@@ -38,6 +39,8 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,7 +53,10 @@ import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -106,6 +112,7 @@ fun HomeScreen(
     var newMoment by remember { mutableStateOf<FileDraft?>(null) }
     PhotoSourceSheet(attaching, onDismiss = { attaching = false }, onPhoto = { newMoment = it })
     var optionsFor by rememberSaveable { mutableStateOf<String?>(null) }
+    var clearing by rememberSaveable { mutableStateOf<String?>(null) }
     var tab by rememberSaveable { mutableStateOf(Tab.Chats) }
     var picking by rememberSaveable { mutableStateOf(false) }
     var calling by remember { mutableStateOf<Contact?>(null) }
@@ -123,6 +130,11 @@ fun HomeScreen(
                     onAge = onAge,
                     onEditList = { id: String? -> onEditList(id, null) }.takeIf { !repository.demo },
                     onOptions = { id: String -> optionsFor = id }.takeIf { !repository.demo },
+                    onClear = { id: String -> clearing = id }.takeIf { !repository.demo },
+                    onRead = {
+                        repository.markRead(it)
+                        platform.clearNotifications(it)
+                    },
                     onCamera = { if (repository.demo) platform.notReady() else attaching = true },
                 )
                 Tab.Moments -> MomentsTab(me, moments, onNew = { if (repository.demo) platform.notReady() else attaching = true }, onOpenMoment)
@@ -167,6 +179,9 @@ fun HomeScreen(
             onMute = { repository.setAlerts(chat.contact.id, chat.alerts.copy(mutedUntil = it)) },
             onAlerts = { onAlerts(chat.contact.id) },
         ) { repository.clearChat(chat.contact.id) }
+    }
+    chats.find { it.contact.id == clearing }?.let { chat ->
+        ClearChatDialog(chat, onDismiss = { clearing = null }) { repository.clearChat(chat.contact.id) }
     }
     CallChoiceSheet(calling, onDismiss = { calling = null }, onCall = onCall)
     if (picking) {
@@ -263,6 +278,8 @@ private fun ChatsTab(
     onAge: () -> Unit,
     onEditList: ((String?) -> Unit)?,
     onOptions: ((String) -> Unit)?,
+    onClear: ((String) -> Unit)?,
+    onRead: (String) -> Unit,
     onCamera: () -> Unit,
 ) {
     var selected by rememberSaveable { mutableStateOf(ALL) }
@@ -279,6 +296,21 @@ private fun ChatsTab(
     val searching = !wanted.isEmpty
     val result = rememberSearch(listed, wanted)
     BackHandler(enabled = query.isNotEmpty()) { query = "" }
+
+    // Só uma conversa fica aberta por vez, e rolar a lista a fecha.
+    val scroll = rememberLazyListState()
+    var swiped by remember { mutableStateOf<String?>(null) }
+    BackHandler(enabled = swiped != null) { swiped = null }
+    LaunchedEffect(scroll.isScrollInProgress) { if (scroll.isScrollInProgress) swiped = null }
+
+    // Ao ser lida, a conversa muda de lugar. Se era a primeira da tela, a lista iria atrás dela.
+    var reading by remember { mutableStateOf<String?>(null) }
+    if (reading != null && chats.none { it.contact.id == reading && it.unread > 0 }) {
+        SideEffect {
+            reading = null
+            scroll.requestScrollToItem(scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset)
+        }
+    }
     val (pinned, loose) = visible.partition { it.pinned }
     val (unread, others) = loose.partition { it.unread > 0 }
     val sections = (if (searching) listOf("Conversas" to visible) else listOf("Fixadas" to pinned, "Não lidas" to unread, "Recentes" to others))
@@ -300,7 +332,7 @@ private fun ChatsTab(
             }
         },
     ) {
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding()) {
+        LazyColumn(Modifier.fillMaxSize(), scroll, contentPadding = listPadding()) {
             if (ageNote != null) item(key = "idade") { AgeNotice(ageNote, onAge) }
             for ((title, group) in sections) {
                 // Sem nada por ler, um título só repetiria o óbvio.
@@ -308,14 +340,39 @@ private fun ChatsTab(
                     item(key = title) { SectionTitle(title, Modifier.animateItem().padding(start = 12.dp, end = 12.dp, top = 4.dp)) }
                 }
                 items(group, key = { it.contact.id }) { chat ->
-                    Box(
-                        Modifier
-                            .animateItem()
-                            .padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(PhupColors.Card),
+                    val id = chat.contact.id
+                    val then = { action: (String) -> Unit ->
+                        {
+                            swiped = null
+                            action(id)
+                        }
+                    }
+                    val read = then {
+                        reading = it
+                        onRead(it)
+                    }.takeIf { chat.unread > 0 }
+                    val actions = listOfNotNull(
+                        onOptions?.let { SwipeAction(PhupIcons.More, "Ações", PhupColors.Note, PhupColors.OnNote, then(it)) },
+                        onClear?.let { SwipeAction(PhupIcons.Trash, if (chat.group?.left == false) "Limpar" else "Apagar", PhupColors.Missed, Color.White, then(it)) },
+                    )
+                    SwipeRow(
+                        open = swiped == id,
+                        onOpen = { swiped = if (it) id else null },
+                        onRead = read,
+                        actions = actions,
+                        shape = RoundedCornerShape(18.dp),
+                        background = PhupColors.Card,
+                        modifier = Modifier.animateItem().padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
                     ) {
-                        ChatRow(chat, typing[chat.contact.id], onOptions?.let { { it(chat.contact.id) } }) { onOpenChat(chat.contact.id) }
+                        ChatRow(
+                            chat, typing[id],
+                            onOptions = onOptions?.let(then),
+                            // Quem usa o leitor de tela não desliza: encontra o mesmo no menu de ações.
+                            shortcuts = listOfNotNull(
+                                read?.let { "Marcar como lida" to it },
+                                onClear?.let { clearLabel(chat) to then(it) },
+                            ),
+                        ) { if (swiped != null) swiped = null else onOpenChat(id) }
                     }
                 }
             }
@@ -464,7 +521,7 @@ private fun ChatOptions(
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ChatRow(chat: Chat, typing: String?, onOptions: (() -> Unit)?, onClick: () -> Unit) {
+private fun ChatRow(chat: Chat, typing: String?, onOptions: (() -> Unit)?, shortcuts: List<Pair<String, () -> Unit>>, onClick: () -> Unit) {
     val last = chat.messages.lastOrNull()
     val unread = chat.unread > 0
     val muted = chat.alerts.isMuted(nowMillis())
@@ -472,6 +529,14 @@ private fun ChatRow(chat: Chat, typing: String?, onOptions: (() -> Unit)?, onCli
         Modifier
             .fillMaxWidth()
             .combinedClickable(onLongClickLabel = "Opções", onLongClick = onOptions, onClick = onClick)
+            .semantics {
+                customActions = shortcuts.map { (label, action) ->
+                    CustomAccessibilityAction(label) {
+                        action()
+                        true
+                    }
+                }
+            }
             .padding(horizontal = 12.dp, vertical = 9.dp),
         horizontalArrangement = Arrangement.spacedBy(11.dp),
         verticalAlignment = Alignment.CenterVertically,

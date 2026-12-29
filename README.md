@@ -274,7 +274,7 @@ As chamadas usam um segundo endereço (PushKit), o único que faz um iPhone fech
 4. Grupos e Momentos (pronto)
 5. Chamadas de voz e vídeo entre duas pessoas (pronto), depois em grupo
 6. Arquivos e localização em tempo real (pronto)
-7. Conversas fixadas, listas e contatos do celular (pronto)
+7. Conversas fixadas, listas, contatos do celular e ações ao deslizar uma conversa (pronto)
 8. Emojis, stickers e GIFs (pronto; a busca de GIFs precisa da variável `KLIPY_KEY`)
 9. Vídeos na conversa, da galeria ou da câmera (pronto)
 10. Phup no navegador, ligado ao celular (pronto)
