@@ -49,7 +49,9 @@ internal suspend fun chooseContact(): PhoneContact? {
         present(CNContactPickerViewController().also { it.delegate = delegate })
         delegate
     } ?: return null
-    return contact.fullName().takeIf { it.isNotBlank() }?.let { PhoneContact(contact.identifier, it) }
+    val numbers = contact.phoneNumbers.mapNotNull { ((it as? CNLabeledValue)?.value as? CNPhoneNumber)?.stringValue }
+    val phones = SharedContact("", numbers).cleaned()?.phones.orEmpty()
+    return contact.fullName().takeIf { it.isNotBlank() }?.let { PhoneContact(contact.identifier, it, phones) }
         ?: null.also { IosPlatform.toast("Não foi possível ler esse contato") }
 }
 

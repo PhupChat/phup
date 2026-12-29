@@ -66,7 +66,7 @@ fun PortraitSheet(open: Boolean, hasPhoto: Boolean, onDismiss: () -> Unit, onCha
 }
 
 @Composable
-fun SourceRow(icon: ImageVector, label: String, onClick: () -> Unit) {
+fun SourceRow(icon: ImageVector, label: String, detail: String? = null, onClick: () -> Unit) {
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -78,7 +78,10 @@ fun SourceRow(icon: ImageVector, label: String, onClick: () -> Unit) {
         ) {
             Icon(icon, contentDescription = null, tint = PhupColors.Accent)
         }
-        Text(label, style = MaterialTheme.typography.titleMedium)
+        Column {
+            Text(label, style = MaterialTheme.typography.titleMedium)
+            if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, color = PhupColors.Muted)
+        }
     }
 }
 

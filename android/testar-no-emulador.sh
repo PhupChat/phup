@@ -5,6 +5,7 @@ cd "$(dirname "$0")"
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 adb shell am instrument -w br.com.kobbo.phup.test/androidx.test.runner.AndroidJUnitRunner | tee emulador.log
+mkdir -p telas && adb pull /sdcard/Android/data/br.com.kobbo.phup/files/ligar.png telas/ || true
 mkdir -p telas
 for tela in video deslizar-lida deslizar-acoes deslizar-apagar; do
   adb pull "/sdcard/Android/data/br.com.kobbo.phup/files/$tela.png" telas/ || true

@@ -84,6 +84,8 @@ fun HomeScreen(
     onOpenChat: (String) -> Unit,
     onOpenMessage: (chat: String, message: String) -> Unit,
     onCall: (String, Boolean) -> Unit,
+    /** Pergunta como ligar para a pessoa ou o grupo. */
+    onCallOptions: (String) -> Unit = { onCall(it, false) },
     scheme: Scheme,
     onAppearance: () -> Unit,
     onBackup: () -> Unit,
@@ -116,7 +118,6 @@ fun HomeScreen(
     var clearing by rememberSaveable { mutableStateOf<String?>(null) }
     var tab by rememberSaveable { mutableStateOf(Tab.Chats) }
     var picking by rememberSaveable { mutableStateOf(false) }
-    var calling by remember { mutableStateOf<Contact?>(null) }
     val platform = rememberPlatform()
     val backdrop = rememberBackdrop()
 
@@ -184,7 +185,6 @@ fun HomeScreen(
     chats.find { it.contact.id == clearing }?.let { chat ->
         ClearChatDialog(chat, onDismiss = { clearing = null }) { repository.clearChat(chat.contact.id) }
     }
-    CallChoiceSheet(calling, onDismiss = { calling = null }, onCall = onCall)
     if (picking) {
         ContactPicker(
             title = tab.action,
@@ -210,7 +210,7 @@ fun HomeScreen(
             onDismiss = { picking = false },
             onPick = {
                 picking = false
-                if (tab == Tab.Calls) calling = it else onOpenChat(it.id)
+                if (tab == Tab.Calls) onCallOptions(it.id) else onOpenChat(it.id)
             },
         )
     }

@@ -10,7 +10,6 @@ import android.provider.ContactsContract.CommonDataKinds.Phone
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContract
-import androidx.activity.result.contract.ActivityResultContracts.PickContact
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
@@ -21,22 +20,23 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Abre a agenda do celular para a pessoa escolher um contato. O Android entrega só o escolhido,
- * então o app não precisa da permissão de ler a agenda.
+ * Abre a agenda do celular para a pessoa escolher um contato, por um número dele. O Android entrega só o
+ * escolhido, então o app não precisa da permissão de ler a agenda. Escolher o contato inteiro não serve:
+ * sem a permissão, o Android dá o nome e esconde os números.
  */
 @Composable
 actual fun rememberLinkContact(onPick: (PhoneContact) -> Unit): () -> Unit {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val picker = rememberLauncherForActivityResult(PickContact()) { uri ->
+    val picker = rememberLauncherForActivityResult(PickPhone) { uri ->
         if (uri != null) scope.launch {
-            val contact = withContext(Dispatchers.IO) { read(context, uri) }
+            val contact = withContext(Dispatchers.IO) { readLinked(context, uri) }
             if (contact != null) onPick(contact) else Toast.makeText(context, "Não foi possível ler esse contato", Toast.LENGTH_SHORT).show()
         }
     }
     return {
         try {
-            picker.launch(null)
+            picker.launch(Unit)
         } catch (_: ActivityNotFoundException) {
             Toast.makeText(context, "Este celular não tem app de contatos", Toast.LENGTH_SHORT).show()
         }
@@ -77,9 +77,15 @@ private fun readPhone(context: Context, uri: Uri): SharedContact? = try {
     null
 }
 
-private fun read(context: Context, uri: Uri): PhoneContact? = try {
-    context.contentResolver.query(uri, arrayOf(ContactsContract.Contacts.DISPLAY_NAME_PRIMARY), null, null, null)?.use {
-        if (it.moveToFirst()) it.getString(0)?.takeIf { name -> name.isNotBlank() }?.let { name -> PhoneContact(uri.toString(), name) } else null
+/** [uri] é a de um número. A guardada é a do contato, que é a que abre na agenda. */
+fun readLinked(context: Context, uri: Uri): PhoneContact? = try {
+    val columns = arrayOf(Phone.DISPLAY_NAME_PRIMARY, Phone.NUMBER, Phone.CONTACT_ID, Phone.LOOKUP_KEY)
+    context.contentResolver.query(uri, columns, null, null, null)?.use {
+        if (!it.moveToFirst()) return@use null
+        val contact = ContactsContract.Contacts.getLookupUri(it.getLong(2), it.getString(3)) ?: return@use null
+        val number = it.getString(1).orEmpty()
+        val phones = SharedContact("", listOf(number)).cleaned()?.phones.orEmpty()
+        it.getString(0)?.takeIf { name -> name.isNotBlank() }?.let { name -> PhoneContact(contact.toString(), name, phones) }
     }
 } catch (_: SecurityException) {
     null

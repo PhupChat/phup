@@ -676,7 +676,8 @@ class RemoteChatRepository(
     override fun linkPhoneContact(chatId: String, phone: PhoneContact?) {
         val name = phone?.name?.trim()?.take(60)
         if (phone != null && name.isNullOrEmpty()) return
-        commit(chatId) { if (it.group || it.isSelf) it else it.copy(phone = phone?.copy(name = name!!)) }
+        val numbers = phone?.let { SharedContact(it.name, it.phones).cleaned() }?.phones.orEmpty()
+        commit(chatId) { if (it.group || it.isSelf) it else it.copy(phone = phone?.copy(name = name!!, phones = numbers)) }
     }
 
     override fun setFavorite(chatId: String, favorite: Boolean) = commit(chatId) { if (it.isSelf) it else it.copy(favorite = favorite) }
