@@ -28,6 +28,27 @@ final class GrupoTests: XCTestCase {
         photo("grupo-criado")
     }
 
+    /// Fica aqui porque usa a mesma conta, a que o teste das duas pessoas deixou no aparelho.
+    func testVeSobreOApp() throws {
+        guard let server = ProcessInfo.processInfo.environment["PHUP_SERVIDOR"] else { throw XCTSkip("sem servidor de teste") }
+        continueAfterFailure = false
+        app.launchEnvironment["PHUP_SERVIDOR"] = server
+        app.launch()
+        XCTAssert(element("Nova conversa").waitForExistence(timeout: 20), app.debugDescription)
+        app.descendants(matching: .any).matching(NSPredicate(format: "label == %@", "Você")).firstMatch.tap()
+        tapWhenVisible("Sobre o Phup")
+        XCTAssert(element("Compilação").waitForExistence(timeout: 10), app.debugDescription)
+        photo("sobre")
+        app.swipeUp()
+        tapWhenVisible("Códigos abertos")
+        XCTAssert(element("Abseil").waitForExistence(timeout: 10), app.debugDescription)
+        photo("codigos-abertos")
+        tapWhenVisible("Abseil")
+        XCTAssert(element("Página do projeto").waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssert(element("Apache License").waitForExistence(timeout: 10), app.debugDescription)
+        photo("licenca")
+    }
+
     private func element(_ label: String) -> XCUIElement {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
     }

@@ -31,6 +31,8 @@ jobs:
         run: |
           rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
           cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Conferir a lista de códigos abertos
+        run: python3 licencas/gerar.py --conferir
       - name: Preparar a assinatura
         env:
           KEYSTORE: ${{ secrets.PHUP_KEYSTORE_BASE64 }}

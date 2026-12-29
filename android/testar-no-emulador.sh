@@ -11,3 +11,6 @@ for tela in video deslizar-lida deslizar-acoes deslizar-apagar; do
 done
 # O comando acima termina bem mesmo quando um teste falha.
 grep -q '^OK (' emulador.log
+for tela in sobre codigos-abertos licenca; do
+  adb pull "/sdcard/Android/data/br.com.kobbo.phup/files/$tela.png" telas/ || true
+done
