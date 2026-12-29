@@ -10,10 +10,14 @@ export type Fields = {
   to?: string[]
   /** Repetir um envio com a mesma chave não manda duas vezes. */
   key?: string
-  part?: Part
+  part?: Part | Shelf
   offset?: number
   file?: Draft
+  on?: boolean
 }
+
+/** O que listar de uma conversa. */
+export type Shelf = "photos" | "audios" | "links" | "files"
 
 /** O que ler de uma mensagem. */
 export type Part = "file" | "poster" | "link"
@@ -25,7 +29,7 @@ export type Change<T> = { keep: number; ids: string[]; items: Record<string, T> 
 
 export type Me = { name: string; username: string | null; photo: string | null }
 
-export type Person = { name: string; username: string | null; photo: string | null; admin?: boolean; me?: boolean }
+export type Person = { name: string; username: string | null; photo: string | null; admin?: boolean; me?: boolean; agent?: boolean }
 
 export type Chat = {
   name: string
@@ -46,6 +50,8 @@ export type Chat = {
   at: number
   /** Por que não dá para escrever aqui. */
   closed: string | null
+  /** O nome que a pessoa escolheu, se a lista mostra o da agenda do celular. */
+  own_name?: string | null
   people?: Person[]
 }
 
@@ -68,6 +74,8 @@ export type Kind =
 /** Um trecho com destaque. Um `look` desconhecido, de uma versão mais nova, é ignorado. */
 export type Style = { look: string; start: number; end: number }
 
+export type LinkInfo = { url: string; title: string; description: string; picture: boolean; aspect: number }
+
 export type Message = {
   styles?: Style[]
   /** Respostas prontas à pergunta de um agente de IA. */
@@ -86,12 +94,16 @@ export type Message = {
   editable?: boolean
   forwardable?: boolean
   file?: FileInfo | null
-  link?: { url: string; title: string; description: string; picture: boolean; aspect: number } | null
+  link?: LinkInfo | null
   place?: { latitude: number; longitude: number; until: number; ended: boolean; name?: string; address?: string } | null
   phones?: string[]
 }
 
 export type Found = { chat: string; message: string; excerpt: string; author: string | null; at: number }
+
+export type SharedItem = { id: string; message: Message; link?: LinkInfo | null }
+
+export type Shared = { items: SharedItem[]; more: boolean }
 
 export type Tell =
   | ({ type: "me" } & Me)

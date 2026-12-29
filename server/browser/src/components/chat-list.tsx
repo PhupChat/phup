@@ -222,22 +222,14 @@ function StartDialog({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState("")
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const chats = useStore((state) => state.chats)
-  const [started, setStarted] = useState<string | null>(null)
-
-  // A conversa nova chega pela lista, um instante depois da resposta.
-  useEffect(() => {
-    if (!started || !chats?.some((chat) => chat.id === started)) return
-    openChat(started)
-    onClose()
-  }, [started, chats, onClose])
 
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setBusy(true)
     setError(null)
     try {
-      setStarted(await startChat(name.trim()))
+      await startChat(name.trim())
+      onClose()
     } catch (error) {
       setError((error as Error).message)
       setBusy(false)

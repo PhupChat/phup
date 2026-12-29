@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react"
 import { announce, countInTitle } from "@/lib/alerts"
 import { Files } from "@/lib/files"
 import { Link, Refusal, type Piece } from "@/lib/link"
-import { applyChange, type Chat, type Draft, type Fields, type Found, type Item, type Me, type Message, type Tell } from "@/lib/protocol"
+import { applyChange, type Chat, type Draft, type Fields, type Found, type Shared, type Shelf, type Item, type Me, type Message, type Tell } from "@/lib/protocol"
 
 export type ChatItem = Item<Chat>
 export type MessageItem = Item<Message>
@@ -135,6 +135,7 @@ function hear(message: Exclude<Tell, { type: "reply" | "received" }>) {
       const chats = applyChange(before ?? [], message.list)
       set({ chats })
       if (state.open && !chats.some((chat) => chat.id === state.open)) closeChat()
+      if (starting && chats.some((chat) => chat.id === starting)) openChat(starting)
       if (before) announce(before, chats, isWatching, openChat)
       countInTitle(chats.reduce((sum, chat) => sum + (chat.alerts ? chat.unread : 0), 0))
       return markRead()
@@ -185,8 +186,15 @@ export function openChat(id: string, message?: string) {
   if (state.open === id && state.messages?.some((item) => item.id === message)) return set({ target: message })
   const chat = state.chats?.find((chat) => chat.id === id)
   if (!chat) return
-  set({ open: id, messages: null, more: false, firstUnread: message ? null : chat.first_unread, target: message ?? null })
-  askLink("open", { chat: id, message }).catch(tellProblem)
+  starting = null
+  // Na mesma conversa, o que está à vista fica até o resto chegar.
+  if (state.open === id) set({ firstUnread: null, target: message })
+  else set({ open: id, messages: null, more: false, firstUnread: message ? null : chat.first_unread, target: message ?? null })
+  askLink("open", { chat: id, message }).then(() => {
+    if (!message || state.open !== id || state.target !== message || state.messages?.some((item) => item.id === message)) return
+    set({ target: null })
+    say("Esta mensagem é antiga demais para aparecer aqui. Veja no celular.")
+  }, tellProblem)
   look()
 }
 
@@ -222,7 +230,18 @@ export const tellProblem = (error: unknown) => say(error instanceof Refusal ? er
 export const act = (action: string, fields: Fields) => void askLink(action, fields).catch(tellProblem)
 
 export const search = (text: string) => askLink<Found[]>("search", { text })
-export const startChat = (username: string) => askLink<string>("start", { text: username })
+/** Um celular com uma versão anterior busca em todas as conversas. */
+export const searchIn = async (chat: string, text: string) => (await askLink<Found[]>("search", { chat, text })).filter((found) => found.chat === chat)
+export const shared = (chat: string, part: Shelf, offset: number) => askLink<Shared>("shared", { chat, part, offset })
+
+/** A conversa pedida, que chega pela lista um instante depois da resposta. */
+let starting: string | null = null
+
+export async function startChat(username: string) {
+  const id = await askLink<string>("start", { text: username })
+  if (state.chats?.some((chat) => chat.id === id)) openChat(id)
+  else starting = id
+}
 
 let typedAt = 0
 

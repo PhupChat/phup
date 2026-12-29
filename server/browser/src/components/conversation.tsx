@@ -1,12 +1,14 @@
-import { ArrowDown, ArrowLeft, Paperclip } from "lucide-react"
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent } from "react"
+import { ArrowDown, ArrowLeft, Paperclip, Search } from "lucide-react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type DragEvent, type RefObject } from "react"
 
 import { Composer, type Attached } from "@/components/composer"
-import { ForwardDialog, MessageBubble, OutgoingBubble } from "@/components/message"
+import { Details } from "@/components/details"
+import { FindBar } from "@/components/find-bar"
+import { ForwardDialog, MessageBubble, OutgoingBubble, quotable } from "@/components/message"
 import { Viewer, type Shown } from "@/components/viewer"
 import { Avatar, IconButton } from "@/components/ui"
 import { closeChat, loadOlder, openChat, targetShown, useStore, type ChatItem, type MessageItem } from "@/lib/store"
-import { dayLabel, sameDay } from "@/lib/words"
+import { dayLabel, matches, sameDay } from "@/lib/words"
 
 /** O que está sendo respondido ou corrigido. */
 export type Draft = { kind: "reply" | "edit"; message: MessageItem }
@@ -22,6 +24,9 @@ export function Conversation({ id }: { id: string }) {
   const [viewing, setViewing] = useState<Shown | null>(null)
   const [attached, setAttached] = useState<Attached | null>(null)
   const [dragging, setDragging] = useState(false)
+  const [details, setDetails] = useState(false)
+  /** O que se procura nesta conversa. `null` com a pesquisa fechada. */
+  const [query, setQuery] = useState<string | null>(null)
   if (!chat) return null
 
   const drop = (event: DragEvent) => {
@@ -30,34 +35,54 @@ export function Conversation({ id }: { id: string }) {
     const file = event.dataTransfer.files[0]
     if (file && !chat.closed) setAttached({ file })
   }
+  const jump = (message: string) => {
+    // Em uma janela estreita, os detalhes ficam por cima da conversa.
+    if (!window.matchMedia("(min-width: 80rem)").matches) setDetails(false)
+    openChat(id, message)
+  }
   return (
-    <section
-      aria-label={`Conversa com ${chat.name}`}
-      className="relative flex h-full flex-col bg-wall"
-      onDragOver={(event) => {
-        if (!event.dataTransfer.types.includes("Files")) return
-        event.preventDefault()
-        setDragging(true)
-      }}
-      onDragLeave={(event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && setDragging(false)}
-      onDrop={drop}
-    >
-      <Header chat={chat} />
-      <Messages chat={chat} messages={messages} onDraft={setDraft} onForward={setForwarding} onView={setViewing} />
-      <Composer chat={chat} draft={draft} onDone={() => setDraft(null)} attached={attached} onAttach={setAttached} />
-      {dragging && !chat.closed && (
-        <div className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed border-primary bg-card/95 text-lg font-semibold">
-          <Paperclip className="size-8 text-primary" />
-          Solte o arquivo para enviar
-        </div>
+    <div className="relative flex h-full">
+      <section
+        aria-label={`Conversa com ${chat.name}`}
+        className="relative flex h-full min-w-0 flex-1 flex-col bg-wall"
+        onDragOver={(event) => {
+          if (!event.dataTransfer.types.includes("Files")) return
+          event.preventDefault()
+          setDragging(true)
+        }}
+        onDragLeave={(event) => !event.currentTarget.contains(event.relatedTarget as Node | null) && setDragging(false)}
+        onDrop={drop}
+      >
+        <Header chat={chat} onDetails={() => setDetails(!details)} onFind={() => setQuery(query === null ? "" : null)} />
+        {query !== null && <FindBar chat={id} query={query} onQuery={setQuery} onClose={() => setQuery(null)} />}
+        <Messages chat={chat} messages={messages} query={query ?? ""} onDraft={setDraft} onForward={setForwarding} onView={setViewing} />
+        <Composer chat={chat} draft={draft} onDone={() => setDraft(null)} attached={attached} onAttach={setAttached} />
+        {dragging && !chat.closed && (
+          <div className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed border-primary bg-card/95 text-lg font-semibold">
+            <Paperclip className="size-8 text-primary" />
+            Solte o arquivo para enviar
+          </div>
+        )}
+        {forwarding && <ForwardDialog chat={chat.id} message={forwarding} onClose={() => setForwarding(null)} />}
+        {viewing && <Viewer shown={viewing} onClose={() => setViewing(null)} onJump={jump} />}
+      </section>
+      {details && (
+        <Details
+          chat={chat}
+          onClose={() => setDetails(false)}
+          onFind={() => {
+            setQuery("")
+            if (!window.matchMedia("(min-width: 80rem)").matches) setDetails(false)
+          }}
+          onView={setViewing}
+          onJump={jump}
+        />
       )}
-      {forwarding && <ForwardDialog chat={chat.id} message={forwarding} onClose={() => setForwarding(null)} />}
-      {viewing && <Viewer shown={viewing} onClose={() => setViewing(null)} />}
-    </section>
+    </div>
   )
 }
 
-function Header({ chat }: { chat: ChatItem }) {
+function Header({ chat, onDetails, onFind }: { chat: ChatItem; onDetails: () => void; onFind: () => void }) {
   const typing = useStore((state) => state.typing[chat.id])
   const people = chat.people?.map((person) => (person.me ? "você" : person.name)).join(", ")
   const detail = typing ?? (chat.group ? people : chat.self ? "Só você vê esta conversa" : chat.username && `@${chat.username}`)
@@ -66,11 +91,23 @@ function Header({ chat }: { chat: ChatItem }) {
       <IconButton label="Voltar às conversas" className="-ml-2 md:hidden" onClick={closeChat}>
         <ArrowLeft />
       </IconButton>
-      <Avatar name={chat.name} photo={chat.photo} className="size-11" />
-      <div className="min-w-0">
-        <h2 className="truncate text-lg leading-tight font-semibold">{chat.name}</h2>
-        {detail && <p className="truncate text-sm text-muted-foreground">{detail}</p>}
-      </div>
+      <button
+        type="button"
+        onClick={onDetails}
+        title="Ver os detalhes"
+        className="-my-1 flex min-w-0 flex-1 items-center gap-3 rounded-2xl py-1 text-left outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+      >
+        <Avatar name={chat.name} photo={chat.photo} className="size-11" />
+        <span className="min-w-0">
+          <span role="heading" aria-level={2} className="block truncate font-heading text-lg leading-tight font-semibold">
+            {chat.name}
+          </span>
+          {detail && <span className="block truncate text-sm text-muted-foreground">{detail}</span>}
+        </span>
+      </button>
+      <IconButton label="Pesquisar na conversa" onClick={onFind}>
+        <Search />
+      </IconButton>
     </header>
   )
 }
@@ -78,12 +115,13 @@ function Header({ chat }: { chat: ChatItem }) {
 type MessagesProps = {
   chat: ChatItem
   messages: MessageItem[] | null
+  query: string
   onDraft: (draft: Draft) => void
   onForward: (message: MessageItem) => void
   onView: (shown: Shown) => void
 }
 
-function Messages({ chat, messages, onDraft, onForward, onView }: MessagesProps) {
+function Messages({ chat, messages, query, onDraft, onForward, onView }: MessagesProps) {
   const more = useStore((state) => state.more)
   const firstUnread = useStore((state) => state.firstUnread)
   const target = useStore((state) => state.target)
@@ -95,6 +133,7 @@ function Messages({ chat, messages, onDraft, onForward, onView }: MessagesProps)
   const [away, setAway] = useState(false)
   const [marked, setMarked] = useState<string | null>(null)
   const loaded = messages !== null
+  useHighlights(box, messages, query)
 
   const remember = useCallback(() => {
     const element = box.current
@@ -166,7 +205,17 @@ function Messages({ chat, messages, onDraft, onForward, onView }: MessagesProps)
             const newDay = !before || !sameDay(before.at, message.at)
             const follows = !newDay && before.mine === message.mine && before.author === message.author && before.kind !== "notice" && firstUnread !== message.id
             return (
-              <div key={message.id} id={`m-${message.id}`} className="flex flex-col">
+              <div
+                key={message.id}
+                id={`m-${message.id}`}
+                className="flex flex-col"
+                onDoubleClick={(event) => {
+                  // Em um botão ou em um link, os dois cliques já fizeram outra coisa.
+                  if (chat.closed || !quotable(message) || (event.target as Element).closest("button, a")) return
+                  window.getSelection()?.removeAllRanges()
+                  onDraft({ kind: "reply", message })
+                }}
+              >
                 {newDay && <Divider text={dayLabel(message.at)} />}
                 {firstUnread === message.id && <Divider id="nao-lidas" text="Mensagens não lidas" strong />}
                 <MessageBubble
@@ -204,4 +253,26 @@ function Divider({ text, id, strong }: { text: string; id?: string; strong?: boo
       <span className={strong ? "font-semibold text-primary" : "text-muted-foreground"}>{text}</span>
     </p>
   )
+}
+
+/** Pinta o que a pesquisa encontrou no que está escrito, sem mexer nas mensagens. */
+function useHighlights(box: RefObject<HTMLDivElement | null>, messages: MessageItem[] | null, query: string) {
+  useEffect(() => {
+    if (!("highlights" in CSS) || !box.current || !query.trim()) return
+    const ranges: Range[] = []
+    for (const words of box.current.querySelectorAll("[data-words]")) {
+      const nodes = document.createTreeWalker(words, NodeFilter.SHOW_TEXT)
+      while (nodes.nextNode()) {
+        const node = nodes.currentNode as Text
+        for (const [from, to] of matches(node.data, query)) {
+          const range = new Range()
+          range.setStart(node, from)
+          range.setEnd(node, to)
+          ranges.push(range)
+        }
+      }
+    }
+    CSS.highlights.set("achados", new Highlight(...ranges))
+    return () => void CSS.highlights.delete("achados")
+  }, [box, messages, query])
 }
