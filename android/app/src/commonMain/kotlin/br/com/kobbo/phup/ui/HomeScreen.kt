@@ -52,6 +52,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -60,6 +61,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import br.com.kobbo.phup.data.Call
@@ -223,9 +225,16 @@ fun listPadding(top: Int = 0) = PaddingValues(
     bottom = 78.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
 )
 
+// Sem cartões, as linhas vão de um lado ao outro da tela e respiram mais.
+val chatAvatar @Composable get() = if (PhupColors.Flat) 52.dp else 42.dp
+val chatRowGap @Composable get() = if (PhupColors.Flat) 14.dp else 11.dp
+val chatRowPadding @Composable get() = if (PhupColors.Flat) PaddingValues(horizontal = 16.dp, vertical = 10.dp) else PaddingValues(horizontal = 12.dp, vertical = 9.dp)
+private val chatRowMargin @Composable get() = if (PhupColors.Flat) PaddingValues() else PaddingValues(start = 12.dp, end = 12.dp, bottom = 6.dp)
+private val chatRowShape @Composable get() = if (PhupColors.Flat) RectangleShape else RoundedCornerShape(18.dp)
+
 /** Uma linha de lista dentro de um cartão, sem perder a rolagem eficiente. */
 @Composable
-fun CardRow(index: Int, count: Int, modifier: Modifier = Modifier, background: Color = Color.White, content: @Composable () -> Unit) {
+fun CardRow(index: Int, count: Int, modifier: Modifier = Modifier, background: Color = Color.White, margin: Dp = 12.dp, content: @Composable () -> Unit) {
     val first = index == 0
     val last = index == count - 1
     val shape = RoundedCornerShape(
@@ -236,7 +245,7 @@ fun CardRow(index: Int, count: Int, modifier: Modifier = Modifier, background: C
     )
     Box(
         modifier
-            .padding(start = 12.dp, end = 12.dp, bottom = if (last) 12.dp else 0.dp)
+            .padding(start = margin, end = margin, bottom = if (last) 12.dp else 0.dp)
             .clip(shape)
             .background(background)
             .padding(top = if (first) 4.dp else 0.dp, bottom = if (last) 4.dp else 0.dp),
@@ -314,8 +323,13 @@ private fun ChatsTab(
     }
     val (pinned, loose) = visible.partition { it.pinned }
     val (unread, others) = loose.partition { it.unread > 0 }
-    val sections = (if (searching) listOf("Conversas" to visible) else listOf("Fixadas" to pinned, "Não lidas" to unread, "Recentes" to others))
-        .filter { it.second.isNotEmpty() }
+    val flat = PhupColors.Flat
+    val sections = when {
+        searching -> listOf("Conversas" to visible)
+        // Uma lista só: as fixadas e depois as mais recentes, lidas ou não.
+        flat -> listOf("Todas" to pinned + loose)
+        else -> listOf("Fixadas" to pinned, "Não lidas" to unread, "Recentes" to others)
+    }.filter { it.second.isNotEmpty() }
 
     TabPage(
         header = {
@@ -325,8 +339,8 @@ private fun ChatsTab(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    PageTitle("Phup")
-                    RoundButton(PhupIcons.Camera, "Novo momento", onCamera, background = PhupColors.Field)
+                    PageTitle("Phup", if (flat) PhupColors.Accent else PhupColors.OnHeader)
+                    RoundButton(PhupIcons.Camera, "Novo momento", onCamera, background = if (flat) Color.Transparent else PhupColors.Field)
                 }
                 SearchField(query, "Buscar pessoas e mensagens") { query = it }
                 if (onEditList != null && chats.isNotEmpty()) ListChips(chats, lists, list?.id ?: selected.takeIf { it == GROUPS || it == FAVORITES } ?: ALL, { selected = it }, onEditList)
@@ -337,7 +351,7 @@ private fun ChatsTab(
             if (ageNote != null) item(key = "idade") { AgeNotice(ageNote, onAge) }
             for ((title, group) in sections) {
                 // Sem nada por ler, um título só repetiria o óbvio.
-                if (searching || unread.isNotEmpty() || pinned.isNotEmpty()) {
+                if (searching || (!flat && (unread.isNotEmpty() || pinned.isNotEmpty()))) {
                     item(key = title) { SectionTitle(title, Modifier.animateItem().padding(start = 12.dp, end = 12.dp, top = 4.dp)) }
                 }
                 items(group, key = { it.contact.id }) { chat ->
@@ -361,9 +375,9 @@ private fun ChatsTab(
                         onOpen = { swiped = if (it) id else null },
                         onRead = read,
                         actions = actions,
-                        shape = RoundedCornerShape(18.dp),
+                        shape = chatRowShape,
                         background = PhupColors.Card,
-                        modifier = Modifier.animateItem().padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+                        modifier = Modifier.animateItem().padding(chatRowMargin),
                     ) {
                         ChatRow(
                             chat, typing[id],
@@ -382,8 +396,8 @@ private fun ChatsTab(
                 items(result.found, key = { "${it.chat.contact.id}/${it.message.id}" }) { found ->
                     Box(
                         Modifier
-                            .padding(start = 12.dp, end = 12.dp, bottom = 6.dp)
-                            .clip(RoundedCornerShape(18.dp))
+                            .padding(chatRowMargin)
+                            .clip(chatRowShape)
                             .background(PhupColors.Card),
                     ) {
                         FoundRow(found, wanted) { onOpenMessage(found.chat.contact.id, found.message.id) }
@@ -538,11 +552,11 @@ private fun ChatRow(chat: Chat, typing: String?, onOptions: (() -> Unit)?, short
                     }
                 }
             }
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        horizontalArrangement = Arrangement.spacedBy(11.dp),
+            .padding(chatRowPadding),
+        horizontalArrangement = Arrangement.spacedBy(chatRowGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(chat.contact, 42.dp)
+        Avatar(chat.contact, chatAvatar)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -710,13 +724,13 @@ private fun CallsTab(calls: List<Call>, onCall: (String, Boolean) -> Unit) {
             itemsIndexed(calls) { index, call ->
                 val missed = call.direction == CallDirection.Missed
                 val kind = call.direction.label
-                CardRow(index, calls.size) {
+                CardRow(index, calls.size, margin = if (PhupColors.Flat) 4.dp else 12.dp) {
                     Row(
                         Modifier.fillMaxWidth().padding(start = 12.dp, end = 10.dp, top = 6.dp, bottom = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(11.dp),
+                        horizontalArrangement = Arrangement.spacedBy(chatRowGap),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Avatar(call.contact, 42.dp)
+                        Avatar(call.contact, chatAvatar)
                         Column(Modifier.weight(1f)) {
                             Text(
                                 call.contact.name,

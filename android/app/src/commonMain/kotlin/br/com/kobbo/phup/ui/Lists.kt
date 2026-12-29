@@ -76,11 +76,21 @@ fun ListChips(chats: List<Chat>, lists: List<ChatList>, selected: String, onSele
 
 @Composable
 private fun Chip(label: String?, open: Boolean, unread: Int = 0, icon: ImageVector? = null, action: String? = null, onClick: () -> Unit) {
-    val color = if (open) PhupColors.OnAction else PhupColors.OnHeader
+    val flat = PhupColors.Flat
+    val color = when {
+        !open -> if (flat) PhupColors.Muted else PhupColors.OnHeader
+        flat -> PhupColors.OnNote
+        else -> PhupColors.OnAction
+    }
+    val background = when {
+        !open -> PhupColors.Field
+        flat -> PhupColors.Note
+        else -> PhupColors.Action
+    }
     Row(
         Modifier
             .clip(CircleShape)
-            .background(if (open) PhupColors.Action else PhupColors.Field)
+            .background(background)
             .clickable(role = Role.Tab, onClickLabel = action, onClick = onClick)
             .semantics { selected = open }
             .heightIn(min = 36.dp)
