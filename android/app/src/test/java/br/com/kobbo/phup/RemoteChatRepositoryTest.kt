@@ -2596,9 +2596,10 @@ class RemoteChatRepositoryTest {
         assertEquals(setOf(CHAT, group), ana.repository.chats.value.filter { it.pinned }.map { it.contact.id }.toSet())
 
         val own = ana.chat(CHAT).contact.name
-        ana.repository.linkPhoneContact(CHAT, PhoneContact("content://contatos/1", " Betinho da Praia "))
+        ana.repository.linkPhoneContact(CHAT, PhoneContact("content://contatos/1", " Betinho da Praia ", listOf("+55 11 91234-5678", "#", "+55 11 91234-5678")))
         runCurrent()
         val contact = ana.chat(CHAT).contact
+        assertEquals(listOf("+55 11 91234-5678"), contact.phone!!.phones)
         assertEquals("Betinho da Praia", contact.name)
         assertEquals(own, contact.ownName)
         assertTrue(contact.matches("betinho") && contact.matches(own) && !contact.matches("caio"))
@@ -2623,7 +2624,7 @@ class RemoteChatRepositoryTest {
         ana.repository.saveList(ChatList("l3", "Trabalho"))
         ana.repository.deleteList("l3")
         ana.repository.setPinned(CHAT, true)
-        ana.repository.linkPhoneContact(CHAT, PhoneContact("content://contatos/1", "Betinho"))
+        ana.repository.linkPhoneContact(CHAT, PhoneContact("content://contatos/1", "Betinho", listOf("+55 11 91234-5678")))
         ana.repository.enableBackup(password)
         val lists = listOf(ChatList("l1", "Família", setOf(CHAT)))
         assertEquals(lists, ana.repository.lists.value)
@@ -2642,6 +2643,7 @@ class RemoteChatRepositoryTest {
         assertEquals(listOf("Daqui", "Família"), novo.repository.lists.value.map { it.name })
         assertTrue(novo.chat(CHAT).pinned)
         assertEquals("Betinho", novo.chat(CHAT).contact.name)
+        assertEquals(listOf("+55 11 91234-5678"), novo.chat(CHAT).contact.phone!!.phones)
     }
 
     private fun Message.link() = (content as Content.Text).link

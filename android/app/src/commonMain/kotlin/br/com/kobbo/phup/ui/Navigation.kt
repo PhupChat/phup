@@ -47,12 +47,18 @@ fun PhupNavigation(
     val openAlerts = { id: String -> nav.navigate("alerts/$id") { launchSingleTop = true } }
     val guardian = repository.guardianship?.state?.collectAsStateWithLifecycle()?.value
     val openAge = { nav.navigate("age") { launchSingleTop = true } }
-    val openCall = { id: String, video: Boolean ->
+    val callOnPhup = { id: String, video: Boolean ->
         when {
             repository.demo -> nav.navigate("call/$id") { launchSingleTop = true }
             guardian?.late == true -> openAge()
             else -> onCall(id, video)
         }
+    }
+    val askHowToCall = rememberCallChoice(repository, callOnPhup)
+    // O celular não faz chamada de vídeo com o número: só a de voz tem o que escolher.
+    val openCall = { id: String, video: Boolean ->
+        val linked = repository.chats.value.any { it.contact.id == id && it.contact.phone != null }
+        if (linked && !video) askHowToCall(id, false) else callOnPhup(id, video)
     }
 
     val scheme by settings.scheme.collectAsStateWithLifecycle()
@@ -65,6 +71,7 @@ fun PhupNavigation(
                 onOpenChat = openChat,
                 onOpenMessage = { chat, message -> nav.navigate("chat/$chat?message=$message") { launchSingleTop = true } },
                 onCall = openCall,
+                onCallOptions = { askHowToCall(it, true) },
                 scheme = scheme,
                 onAppearance = { nav.navigate("appearance") { launchSingleTop = true } },
                 onBackup = { nav.navigate("backup") { launchSingleTop = true } },

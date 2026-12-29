@@ -16,9 +16,14 @@ data class ChatList(
     val chats: Set<String> = emptySet(),
 )
 
-/** O contato da agenda do celular que esta pessoa é. Só o nome é copiado: o resto continua na agenda. */
+/** O contato da agenda do celular que esta pessoa é. Só o nome e os números são copiados: o resto continua na agenda. */
 @Serializable
-data class PhoneContact(val uri: String, val name: String)
+data class PhoneContact(
+    val uri: String,
+    val name: String,
+    /** Vazio nos vínculos feitos antes de o app copiar os números. */
+    val phones: List<String> = emptyList(),
+)
 
 /** As listas daqui mandam; do backup vêm as que faltam e as conversas que faltam em cada uma. */
 fun mergeLists(here: List<ChatList>, saved: List<ChatList>): List<ChatList> {
