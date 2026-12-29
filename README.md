@@ -236,7 +236,7 @@ Para ligar, uma vez só:
 2. No [Cloud Shell](https://shell.cloud.google.com), com a conta dona do projeto no Firebase, rode:
 
    ```sh
-   curl -fsSLO https://raw.githubusercontent.com/tamadeu/phup/main/android/loja/preparar-google.sh
+   curl -fsSLO https://raw.githubusercontent.com/PhupChat/phup/main/android/loja/preparar-google.sh
    bash preparar-google.sh
    ```
 
@@ -293,14 +293,26 @@ Em um Mac com Xcode 26, Rust e Java 17:
 
 ```sh
 ios/crypto.sh
-cd ios && brew install xcodegen && xcodegen && open Phup.xcodeproj
+open ios/Phup.xcodeproj
 ```
 
-Sem Mac, o workflow "iPhone" compila, sobe um servidor de teste, põe duas contas para conversar no simulador e guarda fotos do app aberto.
+O `Phup.xcodeproj` sai do `ios/project.yml` e fica no repositório, porque o Xcode Cloud precisa achá-lo pronto. Mudou o `project.yml`, ou criou ou apagou um arquivo em `ios/`? Rode `brew install xcodegen && cd ios && xcodegen` e mande o projeto junto. O workflow "iPhone" avisa se ele ficar para trás.
+
+Sem Mac, o workflow "iPhone" compila, sobe um servidor de teste, põe duas contas para conversar no simulador e guarda fotos do app aberto. Se faltar Mac no GitHub, que desiste em 15 minutos, o workflow "Repetir o iPhone sem Mac" tenta de novo sozinho, até 5 vezes.
 
 ### TestFlight
 
-Cada mudança na `main` que passa no teste do iPhone vai para o TestFlight, depois que a chave da Apple estiver no GitHub:
+Há dois caminhos, e só um deve ficar ligado.
+
+**Xcode Cloud**, nos Macs da Apple: cada mudança na `main` em `ios/`, `android/` ou `crypto/` vai para o TestFlight, sem esperar o teste do iPhone no GitHub. O `ios/ci_scripts/ci_post_clone.sh` instala lá o Rust e o Java. Para ligar, uma vez só, em um Mac:
+
+1. Abra `ios/Phup.xcodeproj` no Xcode, com a conta da Apple em Settings > Accounts. No Report navigator, aba Cloud, clique em Get Started, escolha o Phup e siga até Edit Workflow.
+2. Em Environment, escolha o Xcode 26.3. Em Start Conditions, deixe só Branch Changes da `main`, com Files and Folders começando nas pastas `ios`, `android` e `crypto`. Em Actions, deixe só Archive de iOS, com TestFlight and App Store.
+3. Em Grant Access, autorize a Apple só neste repositório, no GitHub.
+4. No App Store Connect, em Xcode Cloud > Settings > Build Number, ponha 200 em Next Build Number, para as versões novas ficarem acima das enviadas pelo GitHub.
+5. Quando a primeira versão chegar ao TestFlight, crie no GitHub a variável `XCODE_CLOUD` com o valor `1`. Ela desliga o envio pelo GitHub. Para voltar atrás, apague a variável e desative o workflow no Xcode Cloud.
+
+**GitHub**, sem a variável `XCODE_CLOUD`: cada mudança na `main` que passa no teste do iPhone vai para o TestFlight, depois que a chave da Apple estiver no GitHub:
 
 1. No App Store Connect, em Users and Access > Integrations > App Store Connect API, crie uma chave de equipe com o acesso Admin. A Apple exige esse acesso para assinar o app sem um Mac.
 2. Em Settings > Secrets and variables > Actions do repositório, crie o segredo `APPSTORE_KEY`, com o conteúdo do arquivo `.p8`, e as variáveis `APPSTORE_KEY_ID`, `APPSTORE_ISSUER_ID` e `APPLE_TEAM_ID`.

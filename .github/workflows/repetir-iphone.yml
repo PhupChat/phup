@@ -1,0 +1,28 @@
+name: Repetir o iPhone sem Mac
+
+# O GitHub desiste de um trabalho depois de 15 minutos sem achar um Mac livre. Aqui ele é repetido sozinho.
+on:
+  workflow_run:
+    workflows: [iPhone]
+    types: [completed]
+
+permissions:
+  actions: write
+  checks: read
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: repetir-iphone-${{ github.event.workflow_run.id }}
+
+jobs:
+  repetir:
+    if: contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash .github/repetir-iphone.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}

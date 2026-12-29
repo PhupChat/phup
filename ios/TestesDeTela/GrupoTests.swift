@@ -24,7 +24,7 @@ final class GrupoTests: XCTestCase {
 
         // Criado o grupo, a conversa dele abre sozinha.
         XCTAssert(element("Chamada de voz").waitForExistence(timeout: 30), app.debugDescription)
-        XCTAssert(element("Churrasco").exists, app.debugDescription)
+        XCTAssert(element("Churrasco").waitForExistence(timeout: 10), app.debugDescription)
         photo("grupo-criado")
     }
 
@@ -32,16 +32,15 @@ final class GrupoTests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", label)).firstMatch
     }
 
+    /// O nome do campo é um texto dentro dele, e não o rótulo do próprio campo.
     private func field(_ label: String) -> XCUIElement {
-        let kinds = [XCUIElement.ElementType.textField, .textView].map(\.rawValue)
-        return app.descendants(matching: .any)
-            .matching(NSPredicate(format: "label CONTAINS %@ AND elementType IN %@", label, kinds)).firstMatch
+        app.textViews.containing(NSPredicate(format: "label == %@", label)).firstMatch
     }
 
     /// Durante a troca de telas o elemento já existe, mas o toque se perde.
     private func tapWhenVisible(_ label: String) {
         let target = element(label)
-        let visible = expectation(for: NSPredicate(format: "exists == true AND isHittable == true"), evaluatedWith: target)
+        let visible = expectation(for: NSPredicate(format: "exists == true AND isEnabled == true AND isHittable == true"), evaluatedWith: target)
         wait(for: [visible], timeout: 20)
         target.tap()
     }

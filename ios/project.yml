@@ -1,4 +1,5 @@
-# O projeto do Xcode sai deste arquivo: brew install xcodegen && xcodegen
+# O projeto do Xcode sai deste arquivo e fica no repositório, porque o Xcode Cloud precisa achá-lo pronto.
+# Mudou algo aqui, ou criou ou apagou um arquivo em ios/? Rode "xcodegen" (brew install xcodegen) e mande o Phup.xcodeproj junto.
 name: Phup
 options:
   bundleIdPrefix: br.com.kobbo
@@ -12,6 +13,9 @@ settings:
     CURRENT_PROJECT_VERSION: "1"
     EXCLUDED_ARCHS[sdk=iphonesimulator*]: x86_64
     ENABLE_USER_SCRIPT_SANDBOXING: "NO"
+    # O time da Apple não é segredo: vai em cada app assinado. O Xcode Cloud precisa dele para assinar.
+    DEVELOPMENT_TEAM: YSJ2LB86YN
+    CODE_SIGN_STYLE: Automatic
 packages:
   # O mesmo motor de chamadas do Android, já compilado para o iPhone.
   WebRTC:
@@ -76,6 +80,8 @@ targets:
       - name: Compilar as telas em Kotlin
         basedOnDependencyAnalysis: false
         script: |
+          # No Xcode Cloud, o Java vem do ci_scripts/ci_post_clone.sh.
+          [ -d "$HOME/.phup-java" ] && export JAVA_HOME="$HOME/.phup-java"
           cd "$SRCROOT/../android"
           ./gradlew :app:embedAndSignAppleFrameworkForXcode
   PhupTests:

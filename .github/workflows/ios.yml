@@ -4,15 +4,17 @@ on:
   push:
     branches: [main]
     paths: ["ios/**", "android/**", "crypto/**", "server/**", ".github/workflows/ios.yml"]
+  # Um PR que só muda o servidor não pede um Mac: o servidor tem os testes dele, e o do iPhone roda depois, na main.
   pull_request:
-    paths: ["ios/**", "android/**", "crypto/**", "server/**", ".github/workflows/ios.yml"]
+    paths: ["ios/**", "android/**", "crypto/**", ".github/workflows/ios.yml"]
 
 permissions:
   contents: read
 
 concurrency:
   group: iphone-${{ github.ref }}
-  cancel-in-progress: true
+  # Na main, quem já conseguiu um Mac termina. Só um PR troca o teste antigo pelo novo.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   simulador:
@@ -64,6 +66,11 @@ jobs:
         run: |
           brew install xcodegen
           xcodegen
+          # O Xcode Cloud usa o projeto que está no repositório. Outra versão do XcodeGen pode escrever diferente sem ser erro.
+          if ! git diff --exit-code -- .; then
+            aviso="O Phup.xcodeproj não acompanha o project.yml ou os arquivos de ios/. Rode xcodegen e mande o resultado."
+            if ! xcodegen --version | grep -qF 2.49.1; then echo "::warning::$aviso"; else echo "::error::$aviso"; exit 1; fi
+          fi
       - name: Escolher um simulador
         if: "!cancelled()"
         run: |
@@ -121,9 +128,10 @@ jobs:
           path: iphone-*.png
           if-no-files-found: error
 
-  # O app que vai para o TestFlight. O envio fica desligado até a variável APPSTORE_KEY_ID existir. Veja o README.
+  # O app que vai para o TestFlight, só na main. Quando o Xcode Cloud estiver no ar, a variável XCODE_CLOUD desliga isto. Veja o README.
   testflight:
     needs: simulador
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.XCODE_CLOUD == ''
     runs-on: macos-15
     timeout-minutes: 60
     env:
@@ -166,7 +174,7 @@ jobs:
           codesign --force --sign - --entitlements Phup/Phup.entitlements "$app"
           codesign -d --entitlements - --xml "$app" | grep -q aps-environment
       - name: Enviar ao TestFlight
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.APPSTORE_KEY_ID != ''
+        if: vars.APPSTORE_KEY_ID != ''
         working-directory: ios
         env:
           KEY: ${{ secrets.APPSTORE_KEY }}

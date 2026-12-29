@@ -1,3 +1,2 @@
-Phup.xcodeproj/
-Phup/Info.plist
-Phup/Phup.entitlements
+# O projeto e os dois arquivos que saem do project.yml ficam no repositório, para o Xcode Cloud.
+xcuserdata/
