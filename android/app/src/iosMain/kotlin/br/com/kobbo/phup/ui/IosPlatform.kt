@@ -30,16 +30,31 @@ import br.com.kobbo.phup.media.shareFile
 import br.com.kobbo.phup.push.Alerts
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import platform.Foundation.NSBundle
 import platform.Foundation.NSURL
 import platform.Foundation.NSUserDefaults
 import platform.UIKit.UIAccessibilityIsVoiceOverRunning
 import platform.UIKit.UIApplication
 import platform.UIKit.UIApplicationOpenNotificationSettingsURLString
+import platform.UIKit.UIDevice
 import platform.UIKit.UIPasteboard
 
 internal class Notice(val text: String, val long: Boolean)
 
+private fun fromBundle(key: String) = NSBundle.mainBundle.objectForInfoDictionaryKey(key) as? String ?: "?"
+
 internal object IosPlatform : Platform {
+    // O modelo exato só existe em código, e "iPhone17,1" não é o iPhone 17: fica só "iPhone".
+    override val app by lazy {
+        AppInfo(
+            version = fromBundle("CFBundleShortVersionString"),
+            build = fromBundle("CFBundleVersion"),
+            system = "${UIDevice.currentDevice.systemName} ${UIDevice.currentDevice.systemVersion}",
+            device = UIDevice.currentDevice.model,
+            iphone = true,
+        )
+    }
+
     /** O iPhone não tem um recado que some sozinho: [Notices] desenha um igual ao do Android. */
     val notice = MutableStateFlow<Notice?>(null)
 

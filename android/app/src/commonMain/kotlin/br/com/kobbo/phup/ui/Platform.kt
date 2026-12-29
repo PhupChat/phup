@@ -18,8 +18,20 @@ const val SITE = "https://phup.com.br"
 const val OLD_SITE = "https://phup.kobbo.com.br"
 const val SUPPORT = "contato@kobbo.com.br"
 
+/** A versão instalada e o aparelho em que ela está. */
+class AppInfo(
+    val version: String,
+    val build: String,
+    /** O sistema com a versão, como "Android 16". */
+    val system: String,
+    val device: String,
+    val iphone: Boolean,
+)
+
 /** O que as telas pedem ao aparelho e cada sistema faz do seu jeito. */
 interface Platform {
+    val app: AppInfo
+
     /** Um recado curto, que some sozinho. */
     fun toast(text: String, long: Boolean = false)
     fun askForHelp()

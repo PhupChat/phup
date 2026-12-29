@@ -94,6 +94,7 @@ fun HomeScreen(
     onOpenMoment: (String) -> Unit,
     /** Sem id, os avisos de todas as conversas. */
     onAlerts: (chat: String?) -> Unit,
+    onAbout: () -> Unit = {},
 ) {
     val chats by repository.chats.collectAsStateWithLifecycle()
     val me by repository.me.collectAsStateWithLifecycle()
@@ -127,7 +128,7 @@ fun HomeScreen(
                 )
                 Tab.Moments -> MomentsTab(me, moments, onNew = { if (repository.demo) platform.notReady() else attaching = true }, onOpenMoment)
                 Tab.Calls -> CallsTab(calls, onCall)
-                Tab.You -> YouTab(me, scheme, onAppearance, repository, onBackup, onGuardian, onPrivacy, onMyCode, onBrowsers, { onAlerts(null) }, onLogout, onPhoto = repository::setMyPhoto.takeIf { !repository.demo })
+                Tab.You -> YouTab(me, scheme, onAppearance, repository, onBackup, onGuardian, onPrivacy, onMyCode, onBrowsers, { onAlerts(null) }, onAbout, onLogout, onPhoto = repository::setMyPhoto.takeIf { !repository.demo })
             }
         }
         GlassTabBar(
@@ -209,7 +210,7 @@ fun listPadding(top: Int = 0) = PaddingValues(
 
 /** Uma linha de lista dentro de um cartão, sem perder a rolagem eficiente. */
 @Composable
-private fun CardRow(index: Int, count: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+fun CardRow(index: Int, count: Int, modifier: Modifier = Modifier, background: Color = Color.White, content: @Composable () -> Unit) {
     val first = index == 0
     val last = index == count - 1
     val shape = RoundedCornerShape(
@@ -222,7 +223,7 @@ private fun CardRow(index: Int, count: Int, modifier: Modifier = Modifier, conte
         modifier
             .padding(start = 12.dp, end = 12.dp, bottom = if (last) 12.dp else 0.dp)
             .clip(shape)
-            .background(Color.White)
+            .background(background)
             .padding(top = if (first) 4.dp else 0.dp, bottom = if (last) 4.dp else 0.dp),
     ) { content() }
 }
@@ -707,6 +708,7 @@ private fun YouTab(
     onMyCode: () -> Unit,
     onBrowsers: () -> Unit,
     onAlerts: () -> Unit,
+    onAbout: () -> Unit,
     onLogout: (() -> Unit)?,
     onPhoto: ((ByteArray?) -> Unit)?,
 ) {
@@ -748,6 +750,7 @@ private fun YouTab(
             Column(Modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp)) {
                 Setting(PhupIcons.Help, "Ajuda") { platform.askForHelp() }
                 Setting(PhupIcons.Plus, "Convidar amigos") { platform.inviteFriends(me.username) }
+                Setting(PhupIcons.Info, "Sobre o Phup", "Versão ${platform.app.version}", onAbout)
                 if (onLogout != null) Setting(PhupIcons.Exit, "Sair") { leaving = true }
             }
         }

@@ -6,6 +6,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.provider.ContactsContract
 import android.widget.Toast
 import androidx.compose.runtime.Composable
@@ -13,6 +14,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.edit
 import androidx.core.net.toUri
+import br.com.kobbo.phup.BuildConfig
 import br.com.kobbo.phup.data.LocalStore
 import br.com.kobbo.phup.data.PhoneContact
 import br.com.kobbo.phup.data.Place
@@ -22,6 +24,15 @@ import br.com.kobbo.phup.push.Notifier
 import br.com.kobbo.phup.push.Schedule
 
 private class AndroidPlatform(private val context: Context) : Platform {
+    override val app = AppInfo(
+        version = BuildConfig.VERSION_NAME,
+        build = BuildConfig.VERSION_CODE.toString(),
+        system = "Android ${Build.VERSION.RELEASE}",
+        // Há marcas que já põem o nome delas no do aparelho.
+        device = if (Build.MODEL.startsWith(Build.MANUFACTURER, ignoreCase = true)) Build.MODEL else "${Build.MANUFACTURER.replaceFirstChar(Char::uppercase)} ${Build.MODEL}",
+        iphone = false,
+    )
+
     override fun toast(text: String, long: Boolean) =
         Toast.makeText(context, text, if (long) Toast.LENGTH_LONG else Toast.LENGTH_SHORT).show()
 

@@ -9,3 +9,6 @@ mkdir -p telas
 adb pull /sdcard/Android/data/br.com.kobbo.phup/files/video.png telas/ || true
 # O comando acima termina bem mesmo quando um teste falha.
 grep -q '^OK (' emulador.log
+for tela in sobre codigos-abertos licenca; do
+  adb pull "/sdcard/Android/data/br.com.kobbo.phup/files/$tela.png" telas/ || true
+done

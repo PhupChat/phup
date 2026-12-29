@@ -79,6 +79,7 @@ fun PhupNavigation(
                 onEditList = { id, chat -> nav.navigate("list/${id ?: "nova"}?chat=${chat ?: "-"}") { launchSingleTop = true } },
                 onOpenMoment = { nav.navigate("moment/$it") { launchSingleTop = true } },
                 onAlerts = { id -> if (id == null) nav.navigate("alerts") { launchSingleTop = true } else openAlerts(id) },
+                onAbout = { nav.navigate("about") { launchSingleTop = true } },
             )
         }
         composable("list/{id}?chat={chat}") { entry ->
@@ -119,6 +120,15 @@ fun PhupNavigation(
             composable("ward/{id}") { entry ->
                 WardScreen(guardianship, entry.text("id").orEmpty(), nav::popBackStack)
             }
+        }
+        composable("about") {
+            AboutScreen(nav::popBackStack) { nav.navigate("licenses") { launchSingleTop = true } }
+        }
+        composable("licenses") {
+            LicensesScreen(nav::popBackStack) { nav.navigate("licenses/$it") { launchSingleTop = true } }
+        }
+        composable("licenses/{index}") { entry ->
+            LicenseScreen(entry.text("index")?.toIntOrNull() ?: 0, nav::popBackStack)
         }
         composable("appearance") { AppearanceScreen(settings, nav::popBackStack) }
         composable("chat/{id}?message={message}", listOf(navArgument("message") { defaultValue = "-" })) { entry ->

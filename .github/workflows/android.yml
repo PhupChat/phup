@@ -31,6 +31,8 @@ jobs:
         run: |
           rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
           cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Conferir a lista de códigos abertos
+        run: python3 licencas/gerar.py --conferir
       - name: Preparar a assinatura
         env:
           KEYSTORE: ${{ secrets.PHUP_KEYSTORE_BASE64 }}
@@ -119,8 +121,10 @@ jobs:
       - name: Deixar uma cópia pequena das fotos no registro
         run: |
           python3 -c "from PIL import Image" 2>/dev/null || pip install --break-system-packages -q pillow
-          python3 -c "from PIL import Image; i = Image.open('android/telas/video.png').convert('RGB'); i.thumbnail((700, 1600)); i.save('tela.jpg', quality=70)"
-          echo "FOTO-INICIO video"; base64 -w 1000 tela.jpg; echo "FOTO-FIM"
+          for foto in android/telas/*.png; do
+            python3 -c "import sys; from PIL import Image; i = Image.open(sys.argv[1]).convert('RGB'); i.thumbnail((700, 1600)); i.save('tela.jpg', quality=70)" "$foto"
+            echo "FOTO-INICIO $(basename "$foto" .png)"; base64 -w 1000 tela.jpg; echo "FOTO-FIM"
+          done
 
   # Desligado até a variável PLAY_PROVIDER existir. Veja o README.
   loja:

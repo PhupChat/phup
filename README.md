@@ -281,6 +281,8 @@ As chamadas usam um segundo endereço (PushKit), o único que faz um iPhone fech
 
 Os emojis em português vêm do Emojibase (licença MIT). Os stickers são desenhos próprios, gerados por `android/stickers/gerar.py`. As fontes Figtree e Gabarito são distribuídas sob a SIL Open Font License (`android/LICENSE-*.txt`).
 
+A tela Você > Sobre o Phup mostra os códigos abertos que vão no app, com as licenças. A lista é `licencas.json`, feita por `android/licencas/gerar.py`. Mudou uma versão ou pôs uma biblioteca nova? Rode `python3 android/licencas/gerar.py` e mande o resultado: o workflow "Android" recusa uma lista com versões antigas. Uma biblioteca nova do Gradle ou do Xcode precisa antes de uma linha em `PROJETOS`, no próprio arquivo; as do Rust entram sozinhas.
+
 ## iPhone
 
 Um código só para os dois celulares, com Compose Multiplatform. Em `android/app/src`:
