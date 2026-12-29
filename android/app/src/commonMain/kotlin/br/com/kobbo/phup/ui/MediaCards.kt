@@ -155,6 +155,8 @@ fun rememberPlayback(): AudioPlayback {
     val playback = remember { AudioPlayback(speaker) }
     DisposableEffect(Unit) { onDispose { playback.stop() } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { playback.pause() }
+    // Sem isso, um áudio longo pararia no meio quando o aparelho dormisse, até com ele na orelha.
+    if (playback.playing) KeepScreenOn(true)
     LaunchedEffect(playback.playing) {
         while (playback.playing) {
             playback.tick()

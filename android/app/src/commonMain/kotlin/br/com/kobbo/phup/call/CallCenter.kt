@@ -62,6 +62,9 @@ data class CallState(
     val live get() = phase != Phase.Ended
     val group get() = contact.isGroup
 
+    /** Há a imagem de alguém para ver agora. */
+    val hasPicture get() = camera || theirCamera
+
     /** Com mais gente, a chamada segue só com voz. */
     val fitsVideo get() = people.size + 1 <= MAX_WITH_VIDEO
 }

@@ -29,7 +29,10 @@ interface Microphone {
     fun stop(): Boolean
 }
 
-/** Toca um arquivo de áudio por vez, pausando a música de outros apps. */
+/**
+ * Toca um arquivo de áudio por vez, pausando a música de outros apps. O som sai alto; com o celular na orelha,
+ * passa para a saída das chamadas. Com fone, fica nele.
+ */
 interface Speaker {
     /** `false` se o arquivo não abre. [onEnd] avisa que ele tocou até o fim; [onInterrupt], que outro app tomou o som. */
     fun open(path: String, onEnd: () -> Unit, onInterrupt: () -> Unit): Boolean
