@@ -40,10 +40,13 @@ final class BuscaTests: XCTestCase {
         }
         XCTAssertFalse(element("Faltou água aí também?").exists)
         element("Voltar").tap()
+        // Durante a troca de telas, o toque em limpar se perde e a busca nova se junta à antiga.
+        waitUntilGone("Voltar")
         element("Limpar busca").tap()
+        waitUntilGone("Limpar busca")
         write("faltou", in: "Buscar pessoas e mensagens")
         let found = element("Faltou água aí também?")
-        XCTAssert(found.waitForExistence(timeout: 10))
+        XCTAssert(found.waitForExistence(timeout: 10), app.debugDescription)
         found.tap()
         // As respostas de faz de conta continuam chegando, e não podem levar a conversa de volta ao fim.
         XCTAssert(element("Buscar nesta conversa").waitForExistence(timeout: 10))
@@ -62,6 +65,11 @@ final class BuscaTests: XCTestCase {
         let visible = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: target)
         wait(for: [visible], timeout: 20)
         target.tap()
+    }
+
+    private func waitUntilGone(_ label: String) {
+        let gone = expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: element(label))
+        wait(for: [gone], timeout: 20)
     }
 
     private func write(_ text: String, in label: String) {
