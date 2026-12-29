@@ -4,7 +4,7 @@
 set -euo pipefail
 
 PROJECT="${1:-phup-8e385}"
-REPOSITORY_ID=1507725507 # tamadeu/phup
+REPOSITORY_ID=1507725507 # PhupChat/phup
 POOL=github
 PROVIDER=phup
 ACCOUNT="github-play@$PROJECT.iam.gserviceaccount.com"

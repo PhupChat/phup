@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>pt-BR</string>
+	<key>CFBundleDisplayName</key>
+	<string>Phup</string>
+	<key>CFBundleExecutable</key>
+	<string>$(EXECUTABLE_NAME)</string>
+	<key>CFBundleIdentifier</key>
+	<string>$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>$(PRODUCT_NAME)</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>$(MARKETING_VERSION)</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>br.com.kobbo.phup</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>phup</string>
+			</array>
+		</dict>
+	</array>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
+	<key>NSCameraUsageDescription</key>
+	<string>O Phup usa a câmera para as chamadas de vídeo, para as fotos e os vídeos que você mandar, para confirmar a sua idade e para ler QR codes.</string>
+	<key>NSContactsUsageDescription</key>
+	<string>O Phup usa os contatos para abrir ou guardar os que você pedir. A sua agenda não sai do iPhone.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>O Phup lê a sua localização para mandar onde você está ou mostrar o caminho em tempo real a quem você escolher, até o tempo acabar.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>O Phup usa o microfone nas chamadas e para gravar as suas mensagens de voz e o som dos seus vídeos.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>O Phup guarda na galeria as fotos e os vídeos que você pedir para salvar.</string>
+	<key>PhupServidor</key>
+	<string>https://phup.com.br</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>audio</string>
+		<string>voip</string>
+		<string>location</string>
+		<string>remote-notification</string>
+	</array>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string></string>
+	</dict>
+	<key>UISupportedInterfaceOrientations</key>
+	<array>
+		<string>UIInterfaceOrientationPortrait</string>
+	</array>
+</dict>
+</plist>
