@@ -170,7 +170,9 @@ let marked = ""
 
 function markRead() {
   const chat = state.chats?.find((chat) => chat.id === state.open)
-  if (!chat?.unread || !state.ready || !isWatching(chat.id)) return
+  if (!chat || !state.ready || !isWatching(chat.id)) return
+  // Já lida: marcá-la de novo como não lida é outro pedido.
+  if (!chat.unread && !chat.marked_unread) return void (marked = "")
   // O celular leva um instante para zerar a conta: a mesma mensagem não precisa de dois pedidos.
   const mark = `${chat.id}/${chat.at}/${chat.unread}`
   if (mark === marked) return

@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -45,10 +46,13 @@ import kotlinx.coroutines.launch
 
 class SwipeAction(val icon: ImageVector, val label: String, val background: Color, val color: Color, val onClick: () -> Unit)
 
-private val ACTION_WIDTH = 76.dp
-private val READ_REACH = 84.dp
+/** O que acontece ao soltar a linha puxada para a direita. */
+class SwipeRelease(val icon: ImageVector, val label: String, val onRelease: () -> Unit)
 
-/** Onde a linha está: à esquerda de zero aparecem os botões, à direita o aviso de lida. */
+private val ACTION_WIDTH = 76.dp
+private val RELEASE_REACH = 92.dp
+
+/** Onde a linha está: à esquerda de zero aparecem os botões, à direita o que acontece ao soltar. */
 private class SwipePosition(private val scope: CoroutineScope) {
     var offset by mutableFloatStateOf(0f)
     private var goal = 0f
@@ -70,15 +74,14 @@ private class SwipePosition(private val scope: CoroutineScope) {
 }
 
 /**
- * Uma linha que desliza. Para a direita, [onRead] acontece ao soltar, e a linha volta sozinha.
+ * Uma linha que desliza. Para a direita, [release] acontece ao soltar, e a linha volta sozinha.
  * Para a esquerda, a linha para aberta e mostra [actions], que esperam um toque.
  */
 @Composable
 fun SwipeRow(
     open: Boolean,
     onOpen: (Boolean) -> Unit,
-    /** `null` se não há nada por ler. */
-    onRead: (() -> Unit)?,
+    release: SwipeRelease,
     actions: List<SwipeAction>,
     shape: Shape,
     background: Color,
@@ -90,14 +93,17 @@ fun SwipeRow(
     val density = LocalDensity.current
     val haptics = LocalHapticFeedback.current
     val width = with(density) { ACTION_WIDTH.toPx() } * actions.size
-    val reach = with(density) { READ_REACH.toPx() }
+    val reach = with(density) { RELEASE_REACH.toPx() }
     val fling = with(density) { 400.dp.toPx() }
     val side by remember { derivedStateOf { position.offset.compareTo(0f) } }
     val ready by remember(reach) { derivedStateOf { position.offset >= reach } }
 
     LaunchedEffect(open, width) { position.settle(if (open) -width else 0f) }
 
-    // Fechar uma linha aberta com um gesto longo não pode marcar a conversa como lida.
+    // Ao soltar, a conversa já muda de estado, mas o aviso embaixo dela continua o mesmo até a linha voltar.
+    var shown by remember { mutableStateOf(release) }
+
+    // Fechar uma linha aberta com um gesto longo não pode mudar a conversa.
     var furthest by remember { mutableFloatStateOf(0f) }
     val dragging = rememberDraggableState { delta ->
         val before = position.offset
@@ -109,9 +115,9 @@ fun SwipeRow(
             .clip(shape)
             .draggable(
                 dragging, Orientation.Horizontal,
-                enabled = onRead != null || actions.isNotEmpty(),
                 onDragStarted = {
-                    furthest = if (onRead != null && !open) reach * 1.3f else 0f
+                    furthest = if (!open) reach * 1.3f else 0f
+                    shown = release
                     position.hold()
                     if (!open) onOpen(false) // fecha a outra que estiver aberta
                 },
@@ -121,7 +127,7 @@ fun SwipeRow(
                         velocity > fling -> false
                         else -> position.offset < -width / 2
                     }
-                    if (position.offset >= reach) onRead?.invoke()
+                    if (position.offset >= reach) shown.onRelease()
                     position.settle(if (opens) -width else 0f, velocity)
                     onOpen(opens)
                 },
@@ -152,8 +158,8 @@ fun SwipeRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(PhupIcons.Ticks, contentDescription = null, tint = color, modifier = Modifier.size(21.dp))
-                Text("Lida", style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1)
+                Icon(shown.icon, contentDescription = null, tint = color, modifier = Modifier.size(21.dp))
+                Text(shown.label, style = MaterialTheme.typography.labelMedium, color = color, maxLines = 1)
             }
         }
         Box(

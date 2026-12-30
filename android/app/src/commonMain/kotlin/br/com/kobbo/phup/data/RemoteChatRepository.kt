@@ -613,11 +613,14 @@ class RemoteChatRepository(
 
     override fun markRead(chatId: String) {
         scope.launch {
+            if (find(chatId)?.markedUnread == true) commit(chatId) { it.copy(markedUnread = false) }
             val last = find(chatId)?.messages?.filter { !it.mine }?.maxOfOrNull { it.serverId ?: 0 } ?: return@launch
             if (last > find(chatId)!!.readId) commit(chatId) { it.copy(readId = last) }
             attempt { acknowledge(chatId) }
         }
     }
+
+    override fun markUnread(chatId: String) = commit(chatId) { if (it.unread > 0) it else it.copy(markedUnread = true) }
 
     override fun onTyping(chatId: String) {
         if (chatId == StoredChat.SELF) return
@@ -871,7 +874,7 @@ class RemoteChatRepository(
             val old = find(chatId) ?: return@launch
             val shares = toSharing(listOf(old)).map { it.messageId }
             old.messages.forEach { if (it.key in shares) quit(chatId, it) }
-            commit(chatId) { it.copy(messages = emptyList(), hidden = !it.group || it.left, pinnedAt = if (!it.group || it.left) 0 else it.pinnedAt) }
+            commit(chatId) { it.copy(messages = emptyList(), markedUnread = false, hidden = !it.group || it.left, pinnedAt = if (!it.group || it.left) 0 else it.pinnedAt) }
             old.messages.forEach { discard(chatId, it) }
         }
     }
@@ -2218,6 +2221,7 @@ class RemoteChatRepository(
                     ?.let { if (day(it) == "Hoje") time(it) else day(it) }.orEmpty(),
                 unread = chat.unread,
                 firstUnread = chat.firstUnread,
+                markedUnread = chat.markedUnread,
                 group = if (chat.group) toGroupInfo(chat) else null,
                 pinned = chat.pinnedAt > 0,
                 favorite = chat.favorite,

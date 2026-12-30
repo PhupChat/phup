@@ -122,6 +122,8 @@ internal class PageChat(
     val hideText: Boolean,
     val unread: Int,
     val firstUnread: String?,
+    /** Marcada à mão como não lida, sem mensagem nova. */
+    val markedUnread: Boolean = false,
     val preview: String,
     /** A última mensagem é minha. */
     val mine: Boolean,
@@ -225,6 +227,7 @@ internal fun Chat.toPage(settings: AlertSettings, late: Boolean, now: Long) = Pa
     hideText = alerts.hideText,
     unread = unread,
     firstUnread = firstUnread,
+    markedUnread = markedUnread,
     preview = preview.take(MAX_PREVIEW),
     mine = messages.lastOrNull()?.mine == true,
     at = messages.lastOrNull()?.sentAt ?: 0,

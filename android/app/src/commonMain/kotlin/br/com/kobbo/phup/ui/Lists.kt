@@ -57,14 +57,14 @@ fun ListChips(chats: List<Chat>, lists: List<ChatList>, selected: String, onSele
     ) {
         Chip("Tudo", selected == ALL) { onSelect(ALL) }
         if (selected == FAVORITES || chats.any { it.favorite }) {
-            Chip("Favoritos", selected == FAVORITES, unread = chats.count { it.favorite && it.unread > 0 }) { onSelect(FAVORITES) }
+            Chip("Favoritos", selected == FAVORITES, unread = chats.count { it.favorite && it.isUnread }) { onSelect(FAVORITES) }
         }
         Chip("Grupos", selected == GROUPS) { onSelect(GROUPS) }
         lists.forEach { list ->
             val open = selected == list.id
             Chip(
                 list.name, open,
-                unread = chats.count { it.contact.id in list.chats && it.unread > 0 },
+                unread = chats.count { it.contact.id in list.chats && it.isUnread },
                 icon = PhupIcons.Pencil.takeIf { open }, action = if (open) "Editar lista" else null,
             ) { if (open) onEdit(list.id) else onSelect(list.id) }
         }

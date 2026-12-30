@@ -176,7 +176,7 @@ function ChatRow({ chat }: { chat: ChatItem }) {
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
           <span className="flex-1 truncate font-semibold">{chat.name}</span>
-          {chat.at > 0 && <span className={cn("text-xs", chat.unread ? "font-semibold text-primary" : "text-muted-foreground")}>{shortWhen(chat.at)}</span>}
+          {chat.at > 0 && <span className={cn("text-xs", chat.unread || chat.marked_unread ? "font-semibold text-primary" : "text-muted-foreground")}>{shortWhen(chat.at)}</span>}
         </span>
         <span className="flex items-center gap-2 text-sm text-muted-foreground">
           <span className={cn("flex-1 truncate", typing && "text-primary")}>{typing ?? chat.preview}</span>
@@ -191,6 +191,9 @@ function ChatRow({ chat }: { chat: ChatItem }) {
             >
               {chat.unread}
             </span>
+          )}
+          {!chat.unread && chat.marked_unread && (
+            <span role="img" aria-label="Marcada como não lida" className={cn("mx-1 size-3 rounded-full", chat.muted ? "bg-muted-foreground/30" : "bg-primary")} />
           )}
         </span>
       </span>

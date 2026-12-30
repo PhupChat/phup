@@ -2615,6 +2615,39 @@ class RemoteChatRepositoryTest {
     }
 
     @Test
+    fun `marcar como nao lida nao muda o que a outra pessoa ve`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("me responde amanhã")
+        runCurrent()
+        beto.repository.markUnread(CHAT)
+        runCurrent()
+        assertFalse(beto.chat(CHAT).markedUnread) // já está por ler
+        beto.repository.markRead(CHAT)
+        runCurrent()
+        assertFalse(beto.chat(CHAT).isUnread)
+
+        beto.repository.markUnread(CHAT)
+        runCurrent()
+        assertTrue(beto.chat(CHAT).isUnread)
+        assertEquals(0, beto.chat(CHAT).unread)
+        assertEquals(null, beto.chat(CHAT).firstUnread)
+        assertEquals(Delivery.Read, ana.messages.first().delivery)
+
+        beto.repository.markRead(CHAT)
+        runCurrent()
+        assertFalse(beto.chat(CHAT).isUnread)
+
+        // Também vale onde ninguém escreveu nada.
+        val self = beto.repository.openSelfChat()
+        beto.repository.markUnread(self)
+        runCurrent()
+        assertTrue(beto.chat(self).isUnread)
+        beto.repository.markRead(self)
+        runCurrent()
+        assertFalse(beto.chat(self).isUnread)
+    }
+
+    @Test
     fun `listas fixadas e contatos sobrevivem a reabrir e ao backup`() = runTest {
         val (ana, _) = phones()
         ana.say("oi")

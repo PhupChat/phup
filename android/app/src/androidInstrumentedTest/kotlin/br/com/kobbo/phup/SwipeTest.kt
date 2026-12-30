@@ -3,8 +3,10 @@ package br.com.kobbo.phup
 import android.graphics.Bitmap
 import androidx.activity.ComponentActivity
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
@@ -25,6 +27,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -103,13 +107,37 @@ class SwipeTest {
 
         row(BIA).performTouchInput {
             down(centerLeft + Offset(width * .2f, 0f))
-            repeat(10) { moveBy(Offset(12.dp.toPx(), 0f)) }
+            repeat(10) { moveBy(Offset(14.dp.toPx(), 0f)) }
         }
         photo("deslizar-lida")
         row(BIA).performTouchInput { up() }
         screen.waitForIdle()
         assertEquals(0, unread("bia"))
         assertEquals(1, unread("trilha"))
+        assertEquals(emptyList<String>(), opened)
+    }
+
+    @Test
+    fun paraADireitaUmaLidaViraNaoLida() {
+        fun marked() = repository.chats.value.first { it.contact.id == "mae" }.markedUnread
+        fun pull() = row(MAE).performTouchInput {
+            down(centerLeft + Offset(width * .2f, 0f))
+            repeat(10) { moveBy(Offset(14.dp.toPx(), 0f)) }
+        }
+        pull()
+        photo("deslizar-nao-lida")
+        row(MAE).performTouchInput { up() }
+        screen.waitForIdle()
+        assertTrue(marked())
+        assertEquals(0, unread("mae"))
+        screen.onNodeWithContentDescription("Marcada como não lida", useUnmergedTree = true).assertIsDisplayed()
+        photo("marcada-nao-lida")
+
+        // O mesmo gesto desfaz.
+        pull()
+        row(MAE).performTouchInput { up() }
+        screen.waitForIdle()
+        assertFalse(marked())
         assertEquals(emptyList<String>(), opened)
     }
 
