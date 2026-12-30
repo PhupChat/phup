@@ -2,6 +2,7 @@
 
 package br.com.kobbo.phup.media
 
+import br.com.kobbo.phup.call.hasHeadset
 import br.com.kobbo.phup.data.newId
 import kotlin.math.pow
 import kotlinx.cinterop.ExperimentalForeignApi
@@ -24,6 +25,7 @@ import platform.CoreAudioTypes.kAudioFormatMPEG4AAC
 import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSURL
+import platform.UIKit.UIDeviceProximityStateDidChangeNotification
 import platform.darwin.NSObject
 
 /** Devolve o som aos outros apps, que voltam a tocar o que tocavam. */
@@ -78,13 +80,14 @@ internal class IosSpeaker : Speaker {
     // O sistema guarda só uma referência fraca: sem esta, o aviso do fim nunca chegaria.
     private var ending: NSObject? = null
     private val center = NSNotificationCenter.defaultCenter
-    private var watching: Any? = null
+    private var watching: List<Any> = emptyList()
 
     override fun open(path: String, onEnd: () -> Unit, onInterrupt: () -> Unit): Boolean {
         val new = AVAudioPlayer(NSURL.fileURLWithPath(path), AVFileTypeAppleM4A, null)
         if (!new.prepareToPlay()) return false
         val delegate = object : NSObject(), AVAudioPlayerDelegateProtocol {
             override fun audioPlayerDidFinishPlaying(player: AVAudioPlayer, successfully: Boolean) {
+                Ear.audio = false
                 releaseSound()
                 onEnd()
             }
@@ -92,29 +95,49 @@ internal class IosSpeaker : Speaker {
         new.delegate = delegate
         ending = delegate
         this.onInterrupt = onInterrupt
-        watching = center.addObserverForName(AVAudioSessionInterruptionNotification, null, NSOperationQueue.mainQueue) { this.onInterrupt() }
+        watching = listOf(
+            center.addObserverForName(AVAudioSessionInterruptionNotification, null, NSOperationQueue.mainQueue) { this.onInterrupt() },
+            center.addObserverForName(UIDeviceProximityStateDidChangeNotification, null, NSOperationQueue.mainQueue) { follow() },
+        )
         player = new
         return true
     }
 
     override fun play() {
-        val session = AVAudioSession.sharedInstance()
-        session.setCategory(AVAudioSessionCategoryPlayback, null)
-        session.setActive(true, null)
+        // Em uma chamada, o sensor e a saída do som são dela.
+        Ear.audio = !Ear.call
+        route()
+        AVAudioSession.sharedInstance().setActive(true, null)
         player?.play()
+    }
+
+    /** O celular foi à orelha ou saiu dela. */
+    private fun follow() {
+        val current = player?.takeIf { it.playing && Ear.audio && !Ear.call } ?: return
+        route()
+        // A troca de saída pode pausar o som.
+        current.play()
+    }
+
+    private fun route() {
+        // Sem pedir o alto-falante, a categoria das chamadas toca na saída da orelha.
+        val quiet = Ear.audio && Ear.near && !hasHeadset()
+        AVAudioSession.sharedInstance().setCategory(if (quiet) AVAudioSessionCategoryPlayAndRecord else AVAudioSessionCategoryPlayback, null)
     }
 
     override fun pause() {
         player?.pause()
+        Ear.audio = false
         releaseSound()
     }
 
     override fun close() {
         player?.stop()
         player = null
+        Ear.audio = false
         ending = null
-        watching?.let(center::removeObserver)
-        watching = null
+        watching.forEach(center::removeObserver)
+        watching = emptyList()
         onInterrupt = {}
     }
 

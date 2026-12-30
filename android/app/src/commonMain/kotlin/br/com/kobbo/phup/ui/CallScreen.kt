@@ -121,8 +121,6 @@ fun CallScreen(center: CallCenter, pictures: CallPictures, floating: Boolean, on
     }
 }
 
-private val CallState.hasPicture get() = camera || theirCamera
-
 /** A própria imagem aparece como em um espelho, só para a pessoa. */
 @Composable
 private fun CallPicture(call: CallState, feed: PictureFeed, pictures: CallPictures, modifier: Modifier, corner: Dp = 0.dp) =

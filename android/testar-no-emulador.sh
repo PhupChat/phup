@@ -4,6 +4,15 @@ set -eo pipefail
 cd "$(dirname "$0")"
 adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+# O EarTest precisa que o aparelho vá à orelha e saia dela. Só um áudio tocando liga o sensor: os outros testes nem percebem.
+while true; do
+  adb emu sensor set proximity 0 > /dev/null || true
+  sleep 4
+  adb emu sensor set proximity 10 > /dev/null || true
+  sleep 4
+done &
+orelha=$!
+trap 'kill $orelha; adb emu sensor set proximity 10 > /dev/null || true' EXIT
 adb shell am instrument -w br.com.kobbo.phup.test/androidx.test.runner.AndroidJUnitRunner | tee emulador.log
 mkdir -p telas && adb pull /sdcard/Android/data/br.com.kobbo.phup/files/ligar.png telas/ || true
 mkdir -p telas

@@ -5,6 +5,7 @@ package br.com.kobbo.phup.call
 import br.com.kobbo.phup.data.CallOutcome
 import br.com.kobbo.phup.data.ChatRepository
 import br.com.kobbo.phup.data.nowMillis
+import br.com.kobbo.phup.media.Ear
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.coroutines.CoroutineScope
@@ -49,7 +50,6 @@ import platform.Foundation.NSNotificationCenter
 import platform.Foundation.NSNumber
 import platform.Foundation.NSOperationQueue
 import platform.Foundation.NSUUID
-import platform.UIKit.UIDevice
 import platform.darwin.NSObject
 
 /**
@@ -163,8 +163,8 @@ internal class CallHost(private val center: CallCenter, private val repository: 
             speaker = live.speaker
             if (sounding) callMotor().speaker(speaker)
         }
-        // Apaga a tela com o celular na orelha.
-        UIDevice.currentDevice.proximityMonitoringEnabled = talking && !live.speaker && !live.camera && !live.theirCamera
+        // Quem vê o vídeo no viva-voz ou com fone está olhando para a tela.
+        Ear.call = talking && !(live.hasPicture && (live.speaker || hasHeadset()))
         tone.play(sounding && live.phase == Phase.Calling)
         if (current.byPhone) tell(current, live)
     }
@@ -271,7 +271,7 @@ internal class CallHost(private val center: CallCenter, private val repository: 
         _quiet.value = false
         tone.play(false)
         speaker = false
-        UIDevice.currentDevice.proximityMonitoringEnabled = false
+        Ear.call = false
         if (!old.byPhone) {
             sound(on = false, byPhone = false)
         } else if (!old.closed) {

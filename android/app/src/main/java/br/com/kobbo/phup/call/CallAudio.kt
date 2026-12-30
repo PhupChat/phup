@@ -1,6 +1,5 @@
 package br.com.kobbo.phup.call
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
@@ -12,9 +11,9 @@ import android.media.RingtoneManager
 import android.media.ToneGenerator
 import android.net.Uri
 import android.os.Build
-import android.os.PowerManager
 import android.os.VibrationEffect
 import android.os.Vibrator
+import br.com.kobbo.phup.media.EarScreen
 import java.io.IOException
 
 /** Toque, volume de chamada e por onde sai o som. Roda na thread principal. */
@@ -26,17 +25,13 @@ class CallAudio(private val context: Context, private val onHeadset: () -> Unit)
         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
         .build()
     private val focus = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT).setAudioAttributes(voice).build()
-
-    /** Apaga a tela com o celular na orelha. */
-    private val proximity = context.getSystemService(PowerManager::class.java).run {
-        val level = PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK
-        if (isWakeLockLevelSupported(level)) newWakeLock(level, "phup:chamada").apply { setReferenceCounted(false) } else null
-    }
+    private val ear = EarScreen(context, "phup:chamada")
     private var ringer: MediaPlayer? = null
     private var ringing = false
     private var tone: ToneGenerator? = null
     private var talking = false
     private var speaker = false
+    private var picture = false
 
     // Conectar um fone no meio da chamada leva o som para ele.
     private val devices = object : AudioDeviceCallback() {
@@ -55,7 +50,7 @@ class CallAudio(private val context: Context, private val onHeadset: () -> Unit)
     fun follow(call: CallState?, audible: Boolean, ringtone: String?) {
         val phase = call?.phase?.takeIf { it != Phase.Ended }
         ring(phase == Phase.Incoming && audible, ringtone)
-        talk(phase != null && phase != Phase.Incoming, call?.speaker == true)
+        talk(phase != null && phase != Phase.Incoming, call?.speaker == true, call?.hasPicture == true)
         waitingTone(phase == Phase.Calling)
     }
 
@@ -109,9 +104,10 @@ class CallAudio(private val context: Context, private val onHeadset: () -> Unit)
         }
     }
 
-    private fun talk(on: Boolean, speaker: Boolean) {
-        val moved = this.speaker != speaker
+    private fun talk(on: Boolean, speaker: Boolean, picture: Boolean) {
+        val moved = this.speaker != speaker || this.picture != picture
         this.speaker = speaker
+        this.picture = picture
         if (on == talking) {
             if (on && moved) route()
             return
@@ -127,7 +123,7 @@ class CallAudio(private val context: Context, private val onHeadset: () -> Unit)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) audio.clearCommunicationDevice() else legacyRoute(speaker = false, bluetooth = false)
             audio.mode = AudioManager.MODE_NORMAL
             audio.abandonAudioFocusRequest(focus)
-            keepScreen()
+            ear.set(false)
         }
     }
 
@@ -139,11 +135,11 @@ class CallAudio(private val context: Context, private val onHeadset: () -> Unit)
             val external = all.find { it.isHeadset }
             val chosen = if (speaker) null else external ?: find(AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
             (chosen ?: find(AudioDeviceInfo.TYPE_BUILTIN_SPEAKER))?.let(audio::setCommunicationDevice)
-            keepScreen(near = chosen?.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
+            guardScreen(earpiece = chosen?.type == AudioDeviceInfo.TYPE_BUILTIN_EARPIECE)
         } else {
             val outputs = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).map { it.type }
             legacyRoute(speaker, bluetooth = !speaker && AudioDeviceInfo.TYPE_BLUETOOTH_SCO in outputs)
-            keepScreen(near = !speaker && outputs.none { it in HEADSETS })
+            guardScreen(earpiece = !speaker && outputs.none { it in HEADSETS })
         }
     }
 
@@ -155,11 +151,8 @@ class CallAudio(private val context: Context, private val onHeadset: () -> Unit)
         audio.isBluetoothScoOn = bluetooth
     }
 
-    @SuppressLint("WakelockTimeout") // solta ao fim da chamada
-    private fun keepScreen(near: Boolean = false) {
-        val lock = proximity ?: return
-        if (near) lock.acquire() else if (lock.isHeld) lock.release(PowerManager.RELEASE_FLAG_WAIT_FOR_NO_PROXIMITY)
-    }
+    /** No viva-voz, só uma chamada sem imagem apaga: com vídeo, a pessoa está olhando para a tela. */
+    private fun guardScreen(earpiece: Boolean) = ear.set(earpiece || (speaker && !picture))
 
     private companion object {
         val RINGTONE: AudioAttributes = AudioAttributes.Builder()
