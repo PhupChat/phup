@@ -53,6 +53,8 @@ class Palette(
     val onNote: Color,
     /** O cabeçalho é escuro e pede ícones claros no topo da tela. */
     val darkHeader: Boolean = false,
+    /** Sem cartões: as listas ficam direto no fundo branco, sem nada entre uma linha e outra. */
+    val flat: Boolean = false,
 )
 
 enum class Scheme(val label: String, val detail: String, val palette: Palette) {
@@ -66,6 +68,19 @@ enum class Scheme(val label: String, val detail: String, val palette: Palette) {
             chat = Color(0xFFEDF6FD), mine = Color(0xFFBFDDFB), onMine = Color(0xFF10233F),
             mineMuted = Color(0xFF3E5573), mineAccent = Color(0xFF1550C8), quote = Color(0xFF9FC9F4),
             note = Color(0xFFD6E9F9), onNote = Color(0xFF123A7A),
+        ),
+    ),
+    Cloud(
+        "Nuvem", "Tudo branco, sem cartões",
+        Palette(
+            header = Color.White, onHeader = Color(0xFF10233F), onHeaderMuted = Color(0xFF5B6878),
+            headerIcon = Color(0xFF10233F), field = Color(0xFFF1F4F8), soft = Color(0xFFF1F4F8),
+            ink = Color(0xFF10233F), muted = Color(0xFF5B6878), accent = Color(0xFF1550C8),
+            action = Color(0xFF1550C8), onAction = Color.White, badge = Color(0xFF1550C8), onBadge = Color.White,
+            chat = Color(0xFFF1F4F8), mine = Color(0xFFCFE2FC), onMine = Color(0xFF10233F),
+            mineMuted = Color(0xFF465A75), mineAccent = Color(0xFF1550C8), quote = Color(0xFFB4D1F8),
+            note = Color(0xFFDCE8FC), onNote = Color(0xFF123A7A),
+            flat = true,
         ),
     ),
     Cotton(
@@ -131,8 +146,8 @@ object PhupColors {
     val Field @Composable get() = current.field
     val Soft @Composable get() = current.soft
 
-    /** Cartão sobre o fundo da tela. Onde o fundo já é branco, um branco por cima sumiria. */
-    val Card @Composable get() = if (current.header == Color.White) current.soft else Color.White
+    /** Cartão sobre o fundo da tela. Onde o fundo já é branco, um branco por cima sumiria, e só [Flat] quer isso. */
+    val Card @Composable get() = if (current.header == Color.White && !current.flat) current.soft else Color.White
     val Ink @Composable get() = current.ink
     val Muted @Composable get() = current.muted
     val Accent @Composable get() = current.accent
@@ -149,6 +164,7 @@ object PhupColors {
     val Note @Composable get() = current.note
     val OnNote @Composable get() = current.onNote
     val DarkHeader @Composable get() = current.darkHeader
+    val Flat @Composable get() = current.flat
     val Missed = Color(0xFFB3261E)
     val HangUp = Color(0xFFD92D3A)
     val Answer = Color(0xFF1B7F45)

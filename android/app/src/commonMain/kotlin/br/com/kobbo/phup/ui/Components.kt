@@ -137,8 +137,8 @@ fun TabPage(header: @Composable () -> Unit, content: @Composable () -> Unit) {
 }
 
 @Composable
-fun PageTitle(text: String) {
-    Text(text, style = MaterialTheme.typography.headlineLarge, color = PhupColors.OnHeader)
+fun PageTitle(text: String, color: Color = PhupColors.OnHeader) {
+    Text(text, style = MaterialTheme.typography.headlineLarge, color = color)
 }
 
 @Composable

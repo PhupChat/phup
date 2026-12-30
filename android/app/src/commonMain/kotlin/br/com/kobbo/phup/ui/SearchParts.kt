@@ -127,11 +127,11 @@ fun FoundRow(found: Found, query: SearchQuery, onClick: () -> Unit) {
     }
     val style = SpanStyle(color = PhupColors.Accent, fontWeight = FontWeight.Bold)
     Row(
-        Modifier.fillMaxWidth().clickable(onClickLabel = "Ver na conversa", onClick = onClick).padding(horizontal = 12.dp, vertical = 9.dp),
-        horizontalArrangement = Arrangement.spacedBy(11.dp),
+        Modifier.fillMaxWidth().clickable(onClickLabel = "Ver na conversa", onClick = onClick).padding(chatRowPadding),
+        horizontalArrangement = Arrangement.spacedBy(chatRowGap),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Avatar(contact, 42.dp)
+        Avatar(contact, chatAvatar)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(contact.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -7,7 +7,7 @@ adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.
 adb shell am instrument -w br.com.kobbo.phup.test/androidx.test.runner.AndroidJUnitRunner | tee emulador.log
 mkdir -p telas && adb pull /sdcard/Android/data/br.com.kobbo.phup/files/ligar.png telas/ || true
 mkdir -p telas
-for tela in video deslizar-lida deslizar-acoes deslizar-apagar; do
+for tela in video deslizar-lida deslizar-acoes deslizar-apagar nuvem-aparencia nuvem-conversas nuvem-deslizar nuvem-busca nuvem-chamadas nuvem-momentos nuvem-voce nuvem-conversa; do
   adb pull "/sdcard/Android/data/br.com.kobbo.phup/files/$tela.png" telas/ || true
 done
 # O comando acima termina bem mesmo quando um teste falha.
