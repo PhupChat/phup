@@ -87,6 +87,9 @@ interface ChatRepository {
     /** Uma reação por pessoa em cada mensagem. `null` tira a minha. */
     fun react(chatId: String, messageId: String, emoji: String?)
     fun markRead(chatId: String)
+
+    /** Um lembrete, só neste aparelho: quem escreveu continua vendo que foi lida. [markRead] o desfaz. */
+    fun markUnread(chatId: String)
     fun onTyping(chatId: String)
 
     /** Números para as duas pessoas compararem. `null` enquanto não há chaves de [userId], necessário só em grupos. */

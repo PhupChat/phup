@@ -352,6 +352,8 @@ data class StoredChat(
     val phone: PhoneContact? = null,
     val favorite: Boolean = false,
     val alerts: ChatAlerts = ChatAlerts(),
+    /** Marcada à mão como não lida, até ser aberta. */
+    val markedUnread: Boolean = false,
 ) {
     /** Nunca vai ao servidor: as mensagens já nascem entregues, na posição zero da fila. */
     val isSelf get() = id == SELF

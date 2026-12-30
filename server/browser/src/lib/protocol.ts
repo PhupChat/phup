@@ -45,6 +45,8 @@ export type Chat = {
   hide_text: boolean
   unread: number
   first_unread: string | null
+  /** Marcada à mão como não lida, sem mensagem nova. Falta nas versões mais antigas do app. */
+  marked_unread?: boolean
   preview: string
   mine: boolean
   at: number

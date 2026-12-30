@@ -230,12 +230,16 @@ data class Chat(
     val unread: Int = 0,
     /** Id da mensagem não lida mais antiga. */
     val firstUnread: String? = null,
+    /** A pessoa pediu para vê-la como não lida, mesmo sem mensagem nova. */
+    val markedUnread: Boolean = false,
     /** Só em grupos de verdade; os da demonstração não têm participantes. */
     val group: GroupInfo? = null,
     val pinned: Boolean = false,
     val favorite: Boolean = false,
     val alerts: ChatAlerts = ChatAlerts(),
 ) {
+    val isUnread get() = unread > 0 || markedUnread
+
     val preview: String
         get() {
             val last = messages.lastOrNull() ?: return ""

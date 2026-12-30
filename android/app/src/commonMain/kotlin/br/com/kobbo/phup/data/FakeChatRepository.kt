@@ -288,7 +288,9 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
     override fun renameGroup(chatId: String, title: String) = error("indisponível na demonstração")
 
-    override fun markRead(chatId: String) = updateChat(chatId) { it.copy(unread = 0) }
+    override fun markRead(chatId: String) = updateChat(chatId) { it.copy(unread = 0, markedUnread = false) }
+
+    override fun markUnread(chatId: String) = updateChat(chatId) { if (it.unread > 0) it else it.copy(markedUnread = true) }
 
     private fun append(chatId: String, message: Message) = _chats.update { all ->
         val chat = all.first { it.contact.id == chatId }

@@ -56,6 +56,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -139,6 +140,7 @@ fun HomeScreen(
                         repository.markRead(it)
                         platform.clearNotifications(it)
                     },
+                    onUnread = repository::markUnread,
                     onCamera = { if (repository.demo) platform.notReady() else attaching = true },
                 )
                 Tab.Moments -> MomentsTab(me, moments, onNew = { if (repository.demo) platform.notReady() else attaching = true }, onOpenMoment)
@@ -290,6 +292,7 @@ private fun ChatsTab(
     onOptions: ((String) -> Unit)?,
     onClear: ((String) -> Unit)?,
     onRead: (String) -> Unit,
+    onUnread: (String) -> Unit,
     onCamera: () -> Unit,
 ) {
     var selected by rememberSaveable { mutableStateOf(ALL) }
@@ -313,16 +316,17 @@ private fun ChatsTab(
     BackHandler(enabled = swiped != null) { swiped = null }
     LaunchedEffect(scroll.isScrollInProgress) { if (scroll.isScrollInProgress) swiped = null }
 
-    // Ao ser lida, a conversa muda de lugar. Se era a primeira da tela, a lista iria atrás dela.
-    var reading by remember { mutableStateOf<String?>(null) }
-    if (reading != null && chats.none { it.contact.id == reading && it.unread > 0 }) {
+    // Lida ou não lida, a conversa muda de lugar. A lista segue a primeira da tela: se foi ela que mudou, iria
+    // atrás, e no começo da lista esconderia a que acabou de subir.
+    var moving by remember { mutableStateOf<Chat?>(null) }
+    if (moving?.let { old -> chats.none { it.contact.id == old.contact.id && it.isUnread == old.isUnread } } == true) {
         SideEffect {
-            reading = null
+            moving = null
             scroll.requestScrollToItem(scroll.firstVisibleItemIndex, scroll.firstVisibleItemScrollOffset)
         }
     }
     val (pinned, loose) = visible.partition { it.pinned }
-    val (unread, others) = loose.partition { it.unread > 0 }
+    val (unread, others) = loose.partition { it.isUnread }
     val flat = PhupColors.Flat
     val sections = when {
         searching -> listOf("Conversas" to visible)
@@ -362,10 +366,11 @@ private fun ChatsTab(
                             action(id)
                         }
                     }
-                    val read = then {
-                        reading = it
-                        onRead(it)
-                    }.takeIf { chat.unread > 0 }
+                    val toggle = then {
+                        val first = scroll.layoutInfo.visibleItemsInfo.find { item -> item.index == scroll.firstVisibleItemIndex }
+                        moving = chat.takeIf { _ -> scroll.firstVisibleItemIndex == 0 || first?.key == id }
+                        if (chat.isUnread) onRead(it) else onUnread(it)
+                    }
                     val actions = listOfNotNull(
                         onOptions?.let { SwipeAction(PhupIcons.More, "Ações", PhupColors.Note, PhupColors.OnNote, then(it)) },
                         onClear?.let { SwipeAction(PhupIcons.Trash, if (chat.group?.left == false) "Limpar" else "Apagar", PhupColors.Missed, Color.White, then(it)) },
@@ -373,7 +378,7 @@ private fun ChatsTab(
                     SwipeRow(
                         open = swiped == id,
                         onOpen = { swiped = if (it) id else null },
-                        onRead = read,
+                        release = if (chat.isUnread) SwipeRelease(PhupIcons.Ticks, "Lida", toggle) else SwipeRelease(PhupIcons.Chat, "Não lida", toggle),
                         actions = actions,
                         shape = chatRowShape,
                         background = PhupColors.Card,
@@ -384,7 +389,7 @@ private fun ChatsTab(
                             onOptions = onOptions?.let(then),
                             // Quem usa o leitor de tela não desliza: encontra o mesmo no menu de ações.
                             shortcuts = listOfNotNull(
-                                read?.let { "Marcar como lida" to it },
+                                (if (chat.isUnread) "Marcar como lida" else "Marcar como não lida") to toggle,
                                 onClear?.let { clearLabel(chat) to then(it) },
                             ),
                         ) { if (swiped != null) swiped = null else onOpenChat(id) }
@@ -538,7 +543,7 @@ private fun ChatOptions(
 @Composable
 private fun ChatRow(chat: Chat, typing: String?, onOptions: (() -> Unit)?, shortcuts: List<Pair<String, () -> Unit>>, onClick: () -> Unit) {
     val last = chat.messages.lastOrNull()
-    val unread = chat.unread > 0
+    val unread = chat.isUnread
     val muted = chat.alerts.isMuted(nowMillis())
     Row(
         Modifier
@@ -618,8 +623,20 @@ fun Ticks(delivery: Delivery, read: Color, delivered: Color) {
     )
 }
 
+/** Sem número, é uma conversa marcada à mão como não lida. */
 @Composable
 private fun UnreadBadge(count: Int, quiet: Boolean) {
+    if (count == 0) {
+        Box(
+            Modifier
+                .padding(horizontal = 3.dp)
+                .size(13.dp)
+                .clip(CircleShape)
+                .background(if (quiet) PhupColors.Muted else PhupColors.Badge)
+                .semantics { contentDescription = "Marcada como não lida" },
+        )
+        return
+    }
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
