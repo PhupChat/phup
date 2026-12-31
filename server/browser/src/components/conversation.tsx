@@ -8,6 +8,7 @@ import { ForwardDialog, MessageBubble, OutgoingBubble, quotable } from "@/compon
 import { Viewer, type Shown } from "@/components/viewer"
 import { Avatar, IconButton } from "@/components/ui"
 import { closeChat, loadOlder, openChat, targetShown, useStore, type ChatItem, type MessageItem } from "@/lib/store"
+import { nameTint } from "@/lib/tints"
 import { dayLabel, matches, sameDay } from "@/lib/words"
 
 /** O que está sendo respondido ou corrigido. */
@@ -223,6 +224,7 @@ function Messages({ chat, messages, query, onDraft, onForward, onView }: Message
                   message={message}
                   follows={follows}
                   photo={chat.group && !message.mine && !follows ? photoOf(chat, message.author) : null}
+                  tint={chat.group && message.author && !follows ? nameTint(chat.people ?? [], message.author) : undefined}
                   marked={marked === message.id}
                   onDraft={onDraft}
                   onForward={onForward}

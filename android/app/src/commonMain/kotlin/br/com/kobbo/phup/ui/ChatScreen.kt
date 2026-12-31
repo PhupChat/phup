@@ -113,6 +113,8 @@ import br.com.kobbo.phup.data.RemoteGif
 import br.com.kobbo.phup.data.Reply
 import br.com.kobbo.phup.data.SearchQuery
 import br.com.kobbo.phup.data.SharedContact
+import br.com.kobbo.phup.data.nameTint
+import br.com.kobbo.phup.data.nameTints
 import br.com.kobbo.phup.data.nowMillis
 import br.com.kobbo.phup.data.summary
 import br.com.kobbo.phup.media.AudioPlayback
@@ -151,6 +153,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
     val platform = rememberPlatform()
     var composerHeight by remember { mutableIntStateOf(0) }
     val messages = remember(chat.messages) { chat.messages.asReversed() }
+    val tints = remember(chat.group) { chat.group?.nameTints().orEmpty() }
     val search = rememberChatSearch(messages)
     BackHandler(search.open) { search.close() }
     val draft = rememberTextFieldState()
@@ -373,7 +376,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                                 val inGroup = message.author != null
                                 Row {
                                     if (inGroup) AuthorFace(person.takeIf { first })
-                                    Bubble(message, showAuthor = first, showTicks = !chat.contact.isSelf, playback,
+                                    Bubble(message, showAuthor = first, tint = NameColors[tints[message.authorId] ?: nameTint(person.name)], showTicks = !chat.contact.isSelf, playback,
                                         onOptions = { optionsFor = message.id }.takeIf { !repository.demo },
                                         onReply = {
                                             editingId = null
@@ -916,6 +919,8 @@ private fun AuthorFace(person: Contact?) {
 private fun Bubble(
     message: Message,
     showAuthor: Boolean,
+    /** Do nome de quem escreveu. */
+    tint: Color,
     showTicks: Boolean,
     playback: AudioPlayback,
     onOptions: (() -> Unit)?,
@@ -977,7 +982,7 @@ private fun Bubble(
                 Text(
                     it,
                     style = MaterialTheme.typography.labelLarge,
-                    color = PhupColors.Accent,
+                    color = tint,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = if (framed) Modifier.padding(start = 7.dp, top = 3.dp, bottom = 3.dp) else Modifier,

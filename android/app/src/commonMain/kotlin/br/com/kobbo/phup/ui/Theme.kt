@@ -135,6 +135,12 @@ class ThemeSettings(private val store: LocalStore) {
     }
 }
 
+/** Os nomes de quem fala em um grupo, na ordem de `NAME_TINTS`. Todas se leem bem sobre o balão branco. */
+val NameColors = listOf(
+    Color(0xFF1550C8), Color(0xFFA8420F), Color(0xFF0C7569), Color(0xFF8A3AB0),
+    Color(0xFFB3245F), Color(0xFF4B6B12), Color(0xFF00708C), Color(0xFF7D5C00),
+)
+
 private val LocalPalette = staticCompositionLocalOf { Scheme.Sky.palette }
 
 object PhupColors {
