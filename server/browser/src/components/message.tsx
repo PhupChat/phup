@@ -21,6 +21,8 @@ type Props = {
   message: MessageItem
   /** Da mesma pessoa que a anterior: o nome não se repete. */
   follows: boolean
+  /** De quem escreveu, na primeira mensagem de uma pessoa em um grupo. */
+  photo: string | null
   marked: boolean
   onDraft: (draft: Draft) => void
   onForward: (message: MessageItem) => void
@@ -29,22 +31,31 @@ type Props = {
 }
 
 export const MessageBubble = memo(
-  function MessageBubble({ chat, message, follows, marked, onDraft, onForward, onView, onJump }: Props) {
+  function MessageBubble({ chat, message, follows, photo, marked, onDraft, onForward, onView, onJump }: Props) {
     const { kind, mine } = message
     if (kind === "notice") return <p className="my-1.5 max-w-lg self-center rounded-2xl bg-card/70 px-4 py-1.5 text-center text-sm text-muted-foreground">{message.text}</p>
     const bare = kind === "sticker" || (kind === "text" && !message.reply && isBigEmoji(message.text))
+    const inGroup = chat.group && !mine && !!message.author
     return (
-      <div className={cn("group flex max-w-[85%] flex-col md:max-w-[75%]", mine ? "items-end self-end" : "items-start self-start", follows ? "mt-0.5" : "mt-2.5")}>
+      <div
+        className={cn(
+          "group relative flex max-w-[85%] flex-col md:max-w-[75%]",
+          mine ? "items-end self-end" : "items-start self-start",
+          follows ? "mt-0.5" : "mt-2.5",
+          inGroup && "pl-10"
+        )}
+      >
+        {inGroup && !follows && <Avatar name={message.author!} photo={photo} className="absolute top-0 left-0 size-8 text-sm" />}
         <div
           className={cn(
             "relative max-w-full rounded-2xl text-[0.95rem] transition-shadow",
             !bare && "px-3 py-2 shadow-xs",
-            !bare && (mine ? "rounded-br-md bg-mine" : "rounded-bl-md bg-card"),
+            !bare && (mine ? "rounded-br-md bg-mine" : cn("bg-card", !inGroup ? "rounded-bl-md" : !follows && "rounded-tl-md")),
             marked && "ring-3 ring-primary"
           )}
         >
-          {chat.group && !mine && !follows && message.author && (
-            <p className="mb-0.5 text-sm font-semibold dark:brightness-150" style={{ color: tintOf(message.author) }}>
+          {inGroup && !follows && (
+            <p className="mb-0.5 text-sm font-semibold dark:brightness-150" style={{ color: tintOf(message.author!) }}>
               {message.author}
             </p>
           )}
@@ -67,6 +78,7 @@ export const MessageBubble = memo(
   (before, now) =>
     before.message === now.message &&
     before.follows === now.follows &&
+    before.photo === now.photo &&
     before.marked === now.marked &&
     before.chat.closed === now.chat.closed &&
     before.chat.self === now.chat.self

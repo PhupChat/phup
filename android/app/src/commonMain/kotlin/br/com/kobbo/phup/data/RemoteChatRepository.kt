@@ -2318,6 +2318,8 @@ class RemoteChatRepository(
             time = time(message.sentAt),
             mine = message.mine && !event,
             author = who.takeIf { !message.mine && !event },
+            authorId = message.author.takeIf { !message.mine && !event },
+            authorPhoto = message.author?.takeIf { !message.mine && !event }?.let(::photoPath),
             delivery = when {
                 message.failed -> Delivery.Failed
                 message.serverId == null -> Delivery.Pending

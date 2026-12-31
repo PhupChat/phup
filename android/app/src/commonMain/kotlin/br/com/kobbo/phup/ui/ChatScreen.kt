@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -85,6 +86,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -350,7 +353,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     // Sempre presente, com ou sem ninguém digitando, para as posições da lista não mudarem.
-                    item(key = "digitando") { TypingBubble(typing[chatId] != null) }
+                    item(key = "digitando") { TypingBubble(typing[chatId] != null, Modifier.padding(start = if (chat.contact.isGroup) FACE_SPACE else 0.dp)) }
                     itemsIndexed(messages, key = { _, it -> it.id }) { index, message ->
                         val marked = message.id == spotlight || message.id == search.current
                         val mark by animateColorAsState(PhupColors.Accent.copy(alpha = if (marked) 0.16f else 0f), label = "destaque")
@@ -364,41 +367,47 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                             } else if (content is Content.Call) {
                                 SystemNote("${content.summary()}\n${message.time}") { onCall(chatId, content.video) }
                             } else {
-                                val previous = messages.getOrNull(index + 1)
-                                val sameAuthor = previous != null && previous.author == message.author &&
-                                    previous.day == message.day && previous.content !is Content.Notice && previous.content !is Content.Call
-                                Bubble(message, showAuthor = !sameAuthor || message.id == divider, showTicks = !chat.contact.isSelf, playback,
-                                    onOptions = { optionsFor = message.id }.takeIf { !repository.demo },
-                                    onReply = {
-                                        editingId = null
-                                        replyingTo = message.id
-                                    }.takeIf { !repository.demo && canWrite && message.canQuote },
-                                    onReactions = { reactionsOf = message.id },
-                                    onQuote = { id ->
-                                        val position = messages.indexOfFirst { it.id == id }
-                                        if (position >= 0) scope.launch { listState.animateScrollToItem(position, -300) }
-                                    },
-                                    marker = chat.contactOf(message, me),
-                                    onOpen = {
-                                        val attachment = content as? Content.File
-                                        val file = attachment?.file ?: (content as? Content.Video)?.file
-                                        when {
-                                            content is Content.Location -> onMap(message.id)
-                                            content is Content.Video && file is MediaFile.Ready -> {
-                                                playback.pause()
-                                                watching = message.id
+                                // A lista está invertida: a anterior é a próxima. Depois do aviso de não lidas, o nome volta a aparecer.
+                                val first = !message.follows(messages.getOrNull(index + 1)) || message.id == divider
+                                val person = chat.contactOf(message, me)
+                                val inGroup = message.author != null
+                                Row {
+                                    if (inGroup) AuthorFace(person.takeIf { first })
+                                    Bubble(message, showAuthor = first, showTicks = !chat.contact.isSelf, playback,
+                                        onOptions = { optionsFor = message.id }.takeIf { !repository.demo },
+                                        onReply = {
+                                            editingId = null
+                                            replyingTo = message.id
+                                        }.takeIf { !repository.demo && canWrite && message.canQuote },
+                                        onReactions = { reactionsOf = message.id },
+                                        onQuote = { id ->
+                                            val position = messages.indexOfFirst { it.id == id }
+                                            if (position >= 0) scope.launch { listState.animateScrollToItem(position, -300) }
+                                        },
+                                        marker = person,
+                                        onOpen = {
+                                            val attachment = content as? Content.File
+                                            val file = attachment?.file ?: (content as? Content.Video)?.file
+                                            when {
+                                                content is Content.Location -> onMap(message.id)
+                                                content is Content.Video && file is MediaFile.Ready -> {
+                                                    playback.pause()
+                                                    watching = message.id
+                                                }
+                                                file is MediaFile.Ready -> platform.openFile(file.path, attachment!!.name)
+                                                file == MediaFile.Waiting -> repository.download(chatId, message.id)
                                             }
-                                            file is MediaFile.Ready -> platform.openFile(file.path, attachment!!.name)
-                                            file == MediaFile.Waiting -> repository.download(chatId, message.id)
-                                        }
-                                    },
-                                    onStop = { repository.stopSharing(chatId) },
-                                    query = query,
-                                ) { path, caption ->
-                                    viewing = path to caption
+                                        },
+                                        onStop = { repository.stopSharing(chatId) },
+                                        query = query,
+                                    ) { path, caption ->
+                                        viewing = path to caption
+                                    }
                                 }
                                 if (message.suggestions.isNotEmpty() && canWrite && !repository.demo) {
-                                    SuggestionButtons(message.suggestions) { repository.send(chatId, it, message.id) }
+                                    Box(Modifier.padding(start = if (inGroup) FACE_SPACE else 0.dp)) {
+                                        SuggestionButtons(message.suggestions) { repository.send(chatId, it, message.id) }
+                                    }
                                 }
                             }
                         }
@@ -890,6 +899,18 @@ private fun DayChip(day: String) {
     }
 }
 
+/** O lugar da foto ao lado das mensagens de um grupo, que fica vazio quando a pessoa continua falando. */
+private val FACE_SIZE = 30.dp
+private val FACE_SPACE = FACE_SIZE + 6.dp
+
+@Composable
+private fun AuthorFace(person: Contact?) {
+    // O nome já está no balão.
+    Box(Modifier.width(FACE_SPACE).clearAndSetSemantics { if (person != null) testTag = "foto de ${person.name}" }) {
+        if (person != null) Avatar(person, FACE_SIZE)
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun Bubble(
@@ -933,7 +954,14 @@ private fun Bubble(
             Modifier
                 .offset { IntOffset(pulled.roundToInt(), 0) }
                 .widthIn(max = 280.dp)
-                .clip(if (mine) MineShape else TheirShape)
+                .clip(
+                    when {
+                        mine -> MineShape
+                        message.author == null -> TheirShape
+                        showAuthor -> FirstInGroupShape
+                        else -> NextInGroupShape
+                    },
+                )
                 .background(if (loose) Color.Transparent else if (mine) PhupColors.Mine else Color.White)
                 .combinedClickable(
                     interactionSource = null,

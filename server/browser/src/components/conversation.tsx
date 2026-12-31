@@ -222,6 +222,7 @@ function Messages({ chat, messages, query, onDraft, onForward, onView }: Message
                   chat={chat}
                   message={message}
                   follows={follows}
+                  photo={chat.group && !message.mine && !follows ? photoOf(chat, message.author) : null}
                   marked={marked === message.id}
                   onDraft={onDraft}
                   onForward={onForward}
@@ -245,6 +246,12 @@ function Messages({ chat, messages, query, onDraft, onForward, onView }: Message
       )}
     </div>
   )
+}
+
+/** A mensagem só diz o nome. Com dois participantes de mesmo nome, melhor a inicial do que a foto errada. */
+function photoOf(chat: ChatItem, author: string | null) {
+  const found = chat.people?.filter((person) => !person.me && person.name === author) ?? []
+  return found.length === 1 ? found[0].photo : null
 }
 
 function Divider({ text, id, strong }: { text: string; id?: string; strong?: boolean }) {

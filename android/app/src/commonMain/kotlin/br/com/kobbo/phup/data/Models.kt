@@ -166,6 +166,10 @@ data class Message(
     val edited: Boolean = false,
     /** Respostas prontas para esta pessoa, enquanto a pergunta está aberta. */
     val suggestions: List<String> = emptyList(),
+    /** Quem escreveu, só em grupos. Dois participantes podem ter o mesmo nome. */
+    val authorId: String? = null,
+    /** Caminho da foto de quem escreveu, só em grupos. */
+    val authorPhoto: String? = null,
 ) {
     /** O que dá para corrigir: o texto ou a legenda de uma foto ou de um vídeo. */
     val editableText
@@ -177,6 +181,10 @@ data class Message(
         }
 
     fun canEdit(now: Long) = mine && !forwarded && delivery != Delivery.Failed && editableText.isNotBlank() && now - sentAt < EDIT_WINDOW
+
+    /** Continua a fala de quem escreveu a [previous]: nem o nome nem a foto se repetem. */
+    fun follows(previous: Message?) = previous != null && previous.mine == mine && previous.author == author && previous.authorId == authorId &&
+        previous.day == day && previous.content !is Content.Notice && previous.content !is Content.Call
 
     /** Um arquivo que não está neste aparelho não tem como seguir, e a localização em tempo real é só para quem a recebeu. */
     val canForward

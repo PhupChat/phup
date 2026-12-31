@@ -52,6 +52,10 @@ import org.jetbrains.compose.resources.painterResource
 val MineShape = RoundedCornerShape(17.dp, 17.dp, 5.dp, 17.dp)
 val TheirShape = RoundedCornerShape(17.dp, 17.dp, 17.dp, 5.dp)
 
+/** Em um grupo, a foto de quem falou fica ao lado do topo do primeiro balão. */
+val FirstInGroupShape = RoundedCornerShape(5.dp, 17.dp, 17.dp, 17.dp)
+val NextInGroupShape = RoundedCornerShape(17.dp)
+
 val SheetShape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
 
 @Composable
