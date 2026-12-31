@@ -147,10 +147,14 @@ fun PhupNavigation(
                 openAt = entry.text("message")?.takeIf { it != "-" },
                 onAge = openAge,
                 onSpots = { nav.navigate("spots/$id") { launchSingleTop = true } },
+                onReach = { nav.navigate("reach/$id/$it") { launchSingleTop = true } },
             ) {
                 val group = repository.chats.value.any { it.contact.id == id && it.contact.isGroup }
                 nav.navigate(if (group) "group/$id" else "contact/$id") { launchSingleTop = true }
             }
+        }
+        composable("reach/{id}/{message}") { entry ->
+            ReachScreen(repository, entry.text("id").orEmpty(), entry.text("message").orEmpty(), nav::popBackStack)
         }
         composable("map/{id}/{message}") { entry ->
             MapScreen(

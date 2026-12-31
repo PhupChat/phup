@@ -84,6 +84,16 @@ npm run dev                   # ou com atualização na hora, em localhost:5173/
 
 O serviço do Android que atende a página é do tipo `remoteMessaging`, que precisa ser declarado no Play Console, em Conteúdo do app > Permissões de serviço em primeiro plano.
 
+## Confirmação de leitura
+
+Segure uma mensagem sua e toque em "Dados da mensagem" para ver quem a leu, quem só a recebeu e a quem ela ainda não chegou, com a hora.
+
+- **Desligar vale para os dois lados** (Você > Privacidade). Quem desliga não mostra que leu e não vê quem leu, nas conversas a dois e nos grupos. A entrega continua aparecendo. A escolha é da conta e quem a aplica é o servidor, então vale também para quem conversa por uma versão antiga do app.
+- **O que já foi mostrado fica.** Quem viu que a pessoa leu, antes de ela desligar, continua vendo.
+- **Ligar de novo não conta o que foi lido antes.** Mas a leitura é um ponto na fila: ao ler a próxima mensagem, as anteriores daquela conversa também passam a constar como lidas.
+- **Em um grupo, os dois riscos ficam azuis quando todos leram.** Com alguém que desligou a confirmação, eles não ficam. A tela mostra quem leu e não diz quem desligou.
+- O servidor guarda as horas por 30 dias (`server/src/receipts.rs`). Depois, a tela diz só se a mensagem chegou e se foi lida.
+
 ## Lugares do grupo
 
 Um grupo pode ter até 10 lugares, como casa e escola, e ser avisado quando alguém chega a um deles ou sai (Grupo > Lugares).

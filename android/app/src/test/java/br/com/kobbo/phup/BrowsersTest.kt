@@ -203,6 +203,14 @@ class BrowsersTest {
         assertNull(page.reply(ask).error)
         assertEquals(listOf("oi, ana", "oi, do computador"), beto.texts)
         assertEquals(Delivery.Read, beto.messages.first().delivery)
+
+        beto.repository.markRead(CHAT)
+        advanceTimeBy(100)
+        val mine = page.ask("reach", "chat" to CHAT, "message" to ana.messages.last { it.mine }.id)
+        advanceTimeBy(100)
+        val person = page.reply(mine).getValue("value").jsonArray.single().jsonObject
+        assertEquals("Beto" to "read", person.text("name") to person.text("delivery"))
+        assertEquals(9L, person.getValue("read_at").jsonPrimitive.long)
         val shown = page.list("messages")
         assertEquals(listOf("oi, ana", "oi, do computador"), shown.map { it.text("text") })
         assertEquals(listOf("false", "true"), shown.map { it.text("mine") })

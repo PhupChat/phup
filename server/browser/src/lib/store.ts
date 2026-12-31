@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react"
 import { announce, countInTitle } from "@/lib/alerts"
 import { Files } from "@/lib/files"
 import { Link, Refusal, type Piece } from "@/lib/link"
-import { applyChange, type Chat, type Draft, type Fields, type Found, type Shared, type Shelf, type Item, type Me, type Message, type Tell } from "@/lib/protocol"
+import { applyChange, type Chat, type Draft, type Fields, type Found, type Reach, type Shared, type Shelf, type Item, type Me, type Message, type Tell } from "@/lib/protocol"
 
 export type ChatItem = Item<Chat>
 export type MessageItem = Item<Message>
@@ -235,6 +235,8 @@ export const search = (text: string) => askLink<Found[]>("search", { text })
 /** Um celular com uma versão anterior busca em todas as conversas. */
 export const searchIn = async (chat: string, text: string) => (await askLink<Found[]>("search", { chat, text })).filter((found) => found.chat === chat)
 export const shared = (chat: string, part: Shelf, offset: number) => askLink<Shared>("shared", { chat, part, offset })
+
+export const reach = (chat: string, message: string) => askLink<Reach[]>("reach", { chat, message })
 
 /** A conversa pedida, que chega pela lista um instante depois da resposta. */
 let starting: string | null = null

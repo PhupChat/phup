@@ -13,6 +13,7 @@ class Snapshot(
     val lists: List<ChatList>,
     val alerts: AlertSettings,
     val browsers: List<StoredBrowser> = emptyList(),
+    val readReceipts: Boolean = true,
 )
 
 /**
@@ -34,6 +35,7 @@ interface ChatStore {
     fun saveScheduled(scheduled: List<StoredScheduled>)
     fun saveLists(lists: List<ChatList>)
     fun saveAlerts(alerts: AlertSettings)
+    fun saveReadReceipts(on: Boolean)
 
     /** As chaves dos navegadores ligados a este aparelho. Em um aparelho novo, elas não valem mais. */
     fun saveBrowsers(browsers: List<StoredBrowser>)
@@ -103,6 +105,7 @@ class DatabaseChatStore(private val db: Database) : ChatStore {
             lists = meta["lists"]?.let { ApiJson.decodeFromString<List<ChatList>>(it) }.orEmpty(),
             alerts = meta["alerts"]?.let { ApiJson.decodeFromString<AlertSettings>(it) } ?: AlertSettings(),
             browsers = meta["browsers"]?.let { ApiJson.decodeFromString<List<StoredBrowser>>(it) }.orEmpty(),
+            readReceipts = meta["read_receipts"] != "false",
         )
     }
 
@@ -112,7 +115,7 @@ class DatabaseChatStore(private val db: Database) : ChatStore {
     override fun startDevice(deviceId: String, chats: List<StoredChat>, crypto: List<KeyChange>) = db.transaction {
         db.run("DELETE FROM crypto")
         db.run("DELETE FROM messages")
-        db.run("DELETE FROM meta WHERE key NOT IN ('photos', 'backup', 'moments', 'scheduled', 'lists', 'alerts')")
+        db.run("DELETE FROM meta WHERE key NOT IN ('photos', 'backup', 'moments', 'scheduled', 'lists', 'alerts', 'read_receipts')")
         write(emptyList(), chats, crypto)
         setMeta("device_id", deviceId)
     }
@@ -128,6 +131,8 @@ class DatabaseChatStore(private val db: Database) : ChatStore {
     override fun saveLists(lists: List<ChatList>) = setMeta("lists", ApiJson.encodeToString(lists))
 
     override fun saveAlerts(alerts: AlertSettings) = setMeta("alerts", ApiJson.encodeToString(alerts))
+
+    override fun saveReadReceipts(on: Boolean) = setMeta("read_receipts", on.toString())
 
     override fun saveBrowsers(browsers: List<StoredBrowser>) = setMeta("browsers", ApiJson.encodeToString(browsers))
 

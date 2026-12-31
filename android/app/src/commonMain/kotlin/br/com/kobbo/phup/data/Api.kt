@@ -42,6 +42,19 @@ data class ChatDto(
 )
 
 @Serializable
+data class PrivacyDto(val readReceipts: Boolean)
+
+/** Até onde uma mensagem chegou para uma pessoa. */
+@Serializable
+data class ReachDto(
+    val userId: String,
+    val delivered: Boolean,
+    val deliveredAt: Long? = null,
+    val read: Boolean,
+    val readAt: Long? = null,
+)
+
+@Serializable
 class PackageDto(val userId: String, val keyPackage: Base64Bytes)
 
 @Serializable
@@ -167,6 +180,11 @@ interface ChatApi {
     /** `null` se a busca de GIFs não está ligada. */
     suspend fun gifKey(): GifKeyDto?
     suspend fun receipt(chatId: String, messageId: Long, read: Boolean)
+    suspend fun reach(chatId: String, messageId: Long): List<ReachDto>
+
+    /** `null` se o servidor é de antes desta escolha. */
+    suspend fun privacy(): PrivacyDto?
+    suspend fun savePrivacy(privacy: PrivacyDto)
 
     suspend fun uploadMoment(id: String, data: ByteArray)
 
@@ -457,6 +475,15 @@ class HttpApi(private val baseUrl: String, private val http: Http, private val t
 
     override suspend fun receipt(chatId: String, messageId: Long, read: Boolean) {
         call("POST", "/chats/$chatId/receipt", encode(ReceiptBody(messageId, read)))
+    }
+
+    override suspend fun reach(chatId: String, messageId: Long): List<ReachDto> =
+        decode(call("GET", "/chats/$chatId/receipts/$messageId"))
+
+    override suspend fun privacy(): PrivacyDto? = orNull { decode(call("GET", "/privacy")) }
+
+    override suspend fun savePrivacy(privacy: PrivacyDto) {
+        call("PUT", "/privacy", encode(privacy))
     }
 
     override suspend fun uploadMoment(id: String, data: ByteArray) {

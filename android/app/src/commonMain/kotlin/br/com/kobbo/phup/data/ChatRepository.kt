@@ -173,6 +173,15 @@ interface ChatRepository {
     val alertSettings: StateFlow<AlertSettings>
     fun saveAlertSettings(settings: AlertSettings)
 
+    // Confirmação de leitura
+
+    /** Desligada, ninguém vê que li, e eu não vejo quem leu. Vale para todas as conversas. */
+    val readReceipts: StateFlow<Boolean>
+    suspend fun setReadReceipts(on: Boolean)
+
+    /** A quem uma mensagem minha chegou e quem a leu. */
+    suspend fun reach(chatId: String, messageId: String): List<Reach>
+
     // Segurança
 
     /** Só em conversas a dois. A outra pessoa não é avisada. */

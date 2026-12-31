@@ -163,6 +163,9 @@ fun formatDuration(millis: Long): String = "${millis / 60_000}:${(millis / 1_000
 
 enum class Delivery { Pending, Failed, Sent, Delivered, Read }
 
+/** Até onde uma mensagem minha chegou para uma pessoa. As horas faltam nas mensagens antigas. */
+data class Reach(val contact: Contact, val delivery: Delivery, val deliveredAt: Long? = null, val readAt: Long? = null)
+
 data class Profile(val name: String, val username: String?, val avatar: DrawableResource? = null, val photo: String? = null)
 
 data class Message(
@@ -196,6 +199,9 @@ data class Message(
             is Content.Video -> content.caption
             else -> ""
         }
+
+    /** O servidor sabe a quem ela chegou. */
+    val canShowReach get() = mine && delivery >= Delivery.Sent && content !is Content.Erased
 
     fun canEdit(now: Long) = mine && !forwarded && delivery != Delivery.Failed && editableText.isNotBlank() && now - sentAt < EDIT_WINDOW
 

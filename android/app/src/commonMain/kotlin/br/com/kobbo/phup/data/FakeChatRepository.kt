@@ -298,6 +298,14 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
     override fun renameGroup(chatId: String, title: String) = error("indisponível na demonstração")
 
+    override val readReceipts = MutableStateFlow(true)
+
+    override suspend fun setReadReceipts(on: Boolean) {
+        readReceipts.value = on
+    }
+
+    override suspend fun reach(chatId: String, messageId: String) = emptyList<Reach>()
+
     override fun markRead(chatId: String) = updateChat(chatId) { it.copy(unread = 0, markedUnread = false) }
 
     override fun markUnread(chatId: String) = updateChat(chatId) { if (it.unread > 0) it else it.copy(markedUnread = true) }

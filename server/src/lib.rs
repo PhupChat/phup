@@ -22,6 +22,7 @@ pub mod monitor;
 pub mod panel;
 pub mod positions;
 pub mod push;
+pub mod receipts;
 pub mod safety;
 pub mod stores;
 pub mod users;
@@ -106,6 +107,11 @@ pub fn router(app: App) -> Router {
         .route("/v1/chats/{id}/claim", post(chats::claim))
         .route("/v1/chats/{id}/group", post(chats::open_group))
         .route("/v1/chats/{id}/receipt", post(chats::receipt))
+        .route("/v1/chats/{id}/receipts/{message}", get(receipts::list))
+        .route(
+            "/v1/privacy",
+            get(receipts::privacy).put(receipts::set_privacy),
+        )
         .route(
             "/v1/chats/{id}/files/{file}",
             put(files::upload)

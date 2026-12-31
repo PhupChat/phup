@@ -1,4 +1,4 @@
-import { Ban, Check, ChevronDown, Clock, Copy, CornerUpLeft, Download, FileText, Forward, MapPin, Pause, Pencil, Phone, Play, Trash2, UserRound } from "lucide-react"
+import { Ban, Check, ChevronDown, Clock, Copy, CornerUpLeft, Download, FileText, Forward, Info, MapPin, Pause, Pencil, Phone, Play, Trash2, UserRound } from "lucide-react"
 import { DropdownMenu } from "radix-ui"
 import { memo, useEffect, useRef, useState, type ReactNode } from "react"
 
@@ -28,12 +28,13 @@ type Props = {
   marked: boolean
   onDraft: (draft: Draft) => void
   onForward: (message: MessageItem) => void
+  onReach: (message: MessageItem) => void
   onView: (shown: Shown) => void
   onJump: (id: string) => void
 }
 
 export const MessageBubble = memo(
-  function MessageBubble({ chat, message, follows, photo, tint, marked, onDraft, onForward, onView, onJump }: Props) {
+  function MessageBubble({ chat, message, follows, photo, tint, marked, onDraft, onForward, onReach, onView, onJump }: Props) {
     const { kind, mine } = message
     if (kind === "notice") return <p className="my-1.5 max-w-lg self-center rounded-2xl bg-card/70 px-4 py-1.5 text-center text-sm text-muted-foreground">{message.text}</p>
     const bare = kind === "sticker" || (kind === "text" && !message.reply && isBigEmoji(message.text))
@@ -69,7 +70,7 @@ export const MessageBubble = memo(
           {message.reply && <Quote reply={message.reply} onJump={onJump} />}
           <Body chat={chat.id} message={message} big={bare} onView={onView} />
           <Footer message={message} />
-          <Actions chat={chat} message={message} onDraft={onDraft} onForward={onForward} />
+          <Actions chat={chat} message={message} onDraft={onDraft} onForward={onForward} onReach={onReach} />
         </div>
         <Reactions chat={chat.id} message={message} />
         {!!message.suggestions?.length && !chat.closed && <Suggestions chat={chat.id} message={message} />}
@@ -462,9 +463,10 @@ function LinkCard({ chat, message, link }: { chat: string; message: string; link
 
 export const quotable = (message: MessageItem) => !["call", "erased", "unreadable"].includes(message.kind) && message.delivery !== "pending" && message.delivery !== "failed"
 
-function Actions({ chat, message, onDraft, onForward }: Pick<Props, "chat" | "message" | "onDraft" | "onForward">) {
+function Actions({ chat, message, onDraft, onForward, onReach }: Pick<Props, "chat" | "message" | "onDraft" | "onForward" | "onReach">) {
   const canQuote = quotable(message) && !chat.closed
   const copy = message.text && ["text", "photo", "video"].includes(message.kind)
+  const canReach = message.mine && !chat.self && !["call", "erased", "notice"].includes(message.kind) && ["sent", "delivered", "read"].includes(message.delivery)
   const erase = (everyone: boolean) => act("erase", { chat: chat.id, message: message.id, everyone })
   const item = "flex cursor-default items-center gap-3 rounded-lg px-3 py-2 outline-none data-highlighted:bg-accent [&_svg]:size-4"
   return (
@@ -516,6 +518,11 @@ function Actions({ chat, message, onDraft, onForward }: Pick<Props, "chat" | "me
           {message.editable && !chat.closed && Date.now() - message.at < EDIT_WINDOW && (
             <DropdownMenu.Item className={item} onSelect={() => onDraft({ kind: "edit", message })}>
               <Pencil /> Editar
+            </DropdownMenu.Item>
+          )}
+          {canReach && (
+            <DropdownMenu.Item className={item} onSelect={() => onReach(message)}>
+              <Info /> Dados da mensagem
             </DropdownMenu.Item>
           )}
           <DropdownMenu.Item className={cn(item, "text-destructive")} onSelect={() => erase(false)}>

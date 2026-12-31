@@ -16,7 +16,7 @@ use crate::{
     files, guardian,
     hub::Event,
     keys::Blob,
-    push, safety,
+    push, receipts, safety,
     users::{User, normalize_username},
 };
 
@@ -89,13 +89,15 @@ async fn load_chats(
     let mut chats: Vec<Chat> = sqlx::query_as(
         r#"SELECT c.id, c.pair_key IS NULL AS "group", c.last_id, c.generation, c.ready,
                 coalesce(min(o.delivered_id), 0) AS peer_delivered_id,
-                coalesce(min(o.read_id), 0) AS peer_read_id
+                CASE WHEN me.read_receipts THEN coalesce(min(o.read_id), 0) ELSE 0 END
+                    AS peer_read_id
          FROM chat_members mine
+         JOIN users me ON me.id = mine.user_id
          JOIN chats c ON c.id = mine.chat_id
          LEFT JOIN chat_members o ON o.chat_id = c.id AND o.user_id <> mine.user_id
          WHERE mine.user_id = $1 AND ($2::uuid IS NULL OR c.id = $2)
            AND ($3 OR c.pair_key IS NOT NULL)
-         GROUP BY c.id ORDER BY c.last_id DESC"#,
+         GROUP BY c.id, me.read_receipts ORDER BY c.last_id DESC"#,
     )
     .bind(user)
     .bind(only)
@@ -654,9 +656,9 @@ pub async fn receipt(
 ) -> Result<StatusCode> {
     let mut tx = app.db.begin().await?;
     lock(&mut tx, chat, &session).await?;
-    let (last_id, old_delivered, old_read): (i64, i64, i64) = sqlx::query_as(
-        "SELECT c.last_id, m.delivered_id, m.read_id
-         FROM chats c JOIN chat_members m ON m.chat_id = c.id
+    let (last_id, old_delivered, old_read, shows): (i64, i64, i64, bool) = sqlx::query_as(
+        "SELECT c.last_id, m.delivered_id, m.read_id, u.read_receipts
+         FROM chats c JOIN chat_members m ON m.chat_id = c.id JOIN users u ON u.id = m.user_id
          WHERE c.id = $1 AND m.user_id = $2",
     )
     .bind(chat)
@@ -666,7 +668,8 @@ pub async fn receipt(
     // Nunca volta atrás nem passa do último envelope da conversa.
     let target = body.message_id.min(last_id);
     let delivered = old_delivered.max(target);
-    let read = if body.read {
+    // Quem desligou a confirmação de leitura só conta que recebeu.
+    let read = if body.read && shows {
         old_read.max(target)
     } else {
         old_read
@@ -684,14 +687,19 @@ pub async fn receipt(
     .bind(read)
     .execute(&mut *tx)
     .await?;
+    let me = session.user_id;
+    receipts::record(&mut tx, chat, me, false, old_delivered, delivered).await?;
+    receipts::record(&mut tx, chat, me, true, old_read, read).await?;
     purge(&mut tx, &[chat]).await?;
     // Cada pessoa vê até onde todas as outras chegaram. Só interessa se eu era a última.
     let news: Vec<(Uuid, i64, i64)> = sqlx::query_as(
-        "SELECT m.user_id, min(o.delivered_id), min(o.read_id)
+        "SELECT m.user_id, min(o.delivered_id),
+                CASE WHEN u.read_receipts THEN min(o.read_id) ELSE 0 END
          FROM chat_members m
+         JOIN users u ON u.id = m.user_id
          JOIN chat_members o ON o.chat_id = m.chat_id AND o.user_id <> m.user_id
-         WHERE m.chat_id = $1 AND m.user_id <> $2 GROUP BY m.user_id
-         HAVING min(o.delivered_id) > $3 OR min(o.read_id) > $4",
+         WHERE m.chat_id = $1 AND m.user_id <> $2 GROUP BY m.user_id, u.read_receipts
+         HAVING min(o.delivered_id) > $3 OR (u.read_receipts AND min(o.read_id) > $4)",
     )
     .bind(chat)
     .bind(session.user_id)

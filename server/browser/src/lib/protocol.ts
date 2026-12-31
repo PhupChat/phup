@@ -101,6 +101,9 @@ export type Message = {
   phones?: string[]
 }
 
+/** Até onde uma mensagem chegou para uma pessoa. */
+export type Reach = { name: string; photo: string | null; delivery: "sent" | "delivered" | "read"; delivered_at: number | null; read_at: number | null }
+
 export type Found = { chat: string; message: string; excerpt: string; author: string | null; at: number }
 
 export type SharedItem = { id: string; message: Message; link?: LinkInfo | null }
