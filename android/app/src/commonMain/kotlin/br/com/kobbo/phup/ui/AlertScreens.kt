@@ -147,6 +147,9 @@ fun ChatAlertsScreen(repository: ChatRepository, chatId: String, onBack: () -> U
                 Setting(PhupIcons.Phone, "Toque da chamada", alerts.ringtone?.name ?: "Padrão") { pickRingtone(alerts.ringtone) }
             }
             SwitchRow(PhupIcons.Chat, "Mostrar a mensagem", "Desligado, o aviso só diz que chegou algo", !alerts.hideText) { show -> change { it.copy(hideText = !show) } }
+            if (chat.group?.spots.orEmpty().isNotEmpty()) {
+                SwitchRow(PhupIcons.Pin, "Chegadas e saídas", "Desligado, elas só aparecem na conversa", !alerts.skipPasses) { on -> change { it.copy(skipPasses = !on) } }
+            }
         }
         if (pickSound != null) {
             Column {
@@ -199,11 +202,11 @@ private fun AlertsPage(title: String, onBack: () -> Unit, content: @Composable C
 }
 
 @Composable
-private fun AlertsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
+internal fun AlertsCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) =
     Column(modifier.clip(CardShape).background(Color.White).padding(vertical = 4.dp), content = content)
 
 @Composable
-private fun Hint(text: String) =
+internal fun Hint(text: String) =
     Text(text, style = MaterialTheme.typography.bodyMedium, color = PhupColors.OnHeaderMuted, modifier = Modifier.padding(horizontal = 8.dp))
 
 @Composable
@@ -219,7 +222,7 @@ private fun Choice(label: String, detail: String? = null, selected: Boolean, onS
 }
 
 @Composable
-private fun SwitchRow(icon: ImageVector, label: String, detail: String?, on: Boolean, onChange: (Boolean) -> Unit) {
+internal fun SwitchRow(icon: ImageVector, label: String, detail: String?, on: Boolean, onChange: (Boolean) -> Unit) {
     Row(
         Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).heightIn(min = 52.dp).padding(horizontal = 14.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),

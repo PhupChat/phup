@@ -75,6 +75,7 @@ import br.com.kobbo.phup.data.StoredStyle
 import br.com.kobbo.phup.data.UserDto
 import br.com.kobbo.phup.data.backupPasswordProblem
 import br.com.kobbo.phup.data.formatSize
+import br.com.kobbo.phup.data.news
 import br.com.kobbo.phup.data.safeFileName
 import br.com.kobbo.phup.data.sharedLinks
 import br.com.kobbo.phup.data.summary
@@ -1495,6 +1496,141 @@ class RemoteChatRepositoryTest {
         ana.repository.clearChat(id)
         runCurrent()
         assertTrue(ana.repository.chats.value.none { it.contact.id == id })
+    }
+
+    // Lugares do grupo
+
+    private val home = Place(-23.5, -46.6)
+    private fun Phone.spots(id: String) = chat(id).group!!.spots
+    private fun Phone.spot(id: String) = spots(id).single()
+    private fun Phone.tellers(id: String) = spot(id).tellers.map { it.name }
+
+    /** O sistema deste aparelho diz onde ele está. */
+    private suspend fun Phone.pass(inside: Boolean) = repository.passSpot(repository.watchedSpots.value.single().id, inside)
+
+    @Test
+    fun `chegada e saida so avisam por quem escolheu, e o servidor nao ve o lugar`() = runTest {
+        val (ana, others, id) = group("beto", "caio")
+        val (beto, caio) = others.values.toList()
+        ana.repository.addSpot(id, " Casa da vó ", home, 200)
+        runCurrent()
+        assertEquals("Ana adicionou o lugar “Casa da vó”.", beto.texts(id).last())
+        assertEquals("cadastrar um lugar não é novidade para avisar", 0, beto.chat(id).unread)
+        for (phone in listOf(ana, beto, caio)) {
+            assertEquals(home, phone.spot(id).place)
+            assertEquals("ninguém avisa sem pedir", emptyList<String>(), phone.tellers(id))
+            assertTrue(phone.repository.watchedSpots.value.isEmpty())
+        }
+
+        assertTrue(beto.repository.tellSpot(id, beto.spot(id).id, on = true))
+        runCurrent()
+        assertEquals(listOf("Você"), beto.tellers(id))
+        assertEquals(listOf("Beto"), ana.tellers(id))
+        assertEquals(200, beto.repository.watchedSpots.value.single().radius)
+
+        // Já estava lá ao ligar: isso não é uma chegada.
+        assertFalse(beto.pass(inside = true))
+        assertFalse(beto.pass(inside = true))
+        assertTrue(beto.pass(inside = false))
+        assertFalse("o sistema pode repetir", beto.pass(inside = false))
+        runCurrent()
+        assertTrue(ana.texts(id).last().startsWith("Beto saiu de Casa da vó às "))
+        assertEquals(1, ana.chat(id).unread)
+        assertEquals(1, ana.chat(id).news.size)
+        assertFalse(ana.spot(id).tellers.single().last!!.arrived)
+
+        // Com o app fechado, quem acordou o aparelho manda o aviso.
+        beto.foreground.value = false
+        runCurrent()
+        assertTrue(beto.pass(inside = true))
+        assertTrue(beto.repository.deliverScheduled())
+        runCurrent()
+        assertTrue(caio.texts(id).last().startsWith("Beto chegou em Casa da vó às "))
+        assertTrue(beto.texts(id).last().startsWith("Você chegou em Casa da vó"))
+        assertEquals(0, beto.chat(id).unread)
+        assertEquals(listOf(false, true), caio.chat(id).news.map { (it.content as Content.Pass).arrived })
+
+        caio.repository.setAlerts(id, ChatAlerts(skipPasses = true))
+        runCurrent()
+        assertEquals("quem não quer saber não é avisado", 0, caio.chat(id).unread)
+        assertTrue(server.everything.none { "Casa" in String(it.payload, Charsets.ISO_8859_1) })
+
+        beto.foreground.value = true
+        beto.repository.tellSpot(id, beto.spot(id).id, on = false)
+        runCurrent()
+        assertTrue(beto.repository.watchedSpots.value.isEmpty())
+        assertFalse(beto.repository.passSpot("$id/${beto.spot(id).id}", inside = false))
+        assertEquals(emptyList<String>(), ana.tellers(id))
+    }
+
+    @Test
+    fun `quem entra conhece os lugares, e so quem pode os tira`() = runTest {
+        val (ana, others, id) = group("beto")
+        val beto = others.getValue("beto")
+        val caio = Phone(this, server, "caio", "caio-1")
+        beto.repository.addSpot(id, "Escola", home, 100)
+        runCurrent()
+        ana.repository.tellSpot(id, ana.spot(id).id, on = true)
+        runCurrent()
+        ana.repository.addMembers(id, listOf("caio"))
+        runCurrent()
+        assertEquals("Escola", caio.spot(id).name)
+        assertEquals(listOf("Ana"), caio.tellers(id))
+        assertEquals("a apresentação não aparece", listOf("Você entrou no grupo."), caio.texts(id))
+        assertEquals(1, beto.spots(id).size)
+
+        assertFalse(caio.spot(id).canRemove)
+        caio.repository.removeSpot(id, caio.spot(id).id)
+        runCurrent()
+        assertEquals(1, ana.spots(id).size)
+
+        // Quem cadastrou sai, e outra pessoa conta o lugar a quem chega depois.
+        beto.repository.leaveGroup(id)
+        runCurrent()
+        val dora = Phone(this, server, "dora", "dora-1")
+        ana.repository.addMembers(id, listOf("dora"))
+        runCurrent()
+        assertEquals("Escola", dora.spot(id).name)
+        assertEquals(listOf("Ana"), dora.tellers(id))
+
+        ana.repository.removeSpot(id, ana.spot(id).id)
+        runCurrent()
+        for (phone in listOf(ana, caio, dora)) assertTrue(phone.spots(id).isEmpty())
+        assertEquals("Ana tirou o lugar “Escola”.", caio.texts(id).last())
+        assertTrue(ana.repository.watchedSpots.value.isEmpty())
+    }
+
+    @Test
+    fun `aparelho novo e quem sai do grupo param de avisar`() = runTest {
+        val (ana, others, id) = group("beto", "caio")
+        val (beto, caio) = others.values.toList()
+        ana.repository.addSpot(id, "Casa", home, 200)
+        runCurrent()
+        for (phone in listOf(beto, caio)) phone.repository.tellSpot(id, phone.spot(id).id, on = true)
+        runCurrent()
+        assertEquals(setOf("Beto", "Caio"), ana.tellers(id).toSet())
+
+        // O mesmo banco com outra sessão, como quem sai da conta e entra de novo.
+        val novo = Phone(this, server, "beto", "beto-2", beto.store)
+        runCurrent()
+        ana.say("oi", id)
+        advanceTimeBy(60_000)
+        assertTrue(novo.repository.watchedSpots.value.isEmpty())
+        assertFalse(novo.spot(id).telling)
+        assertTrue(novo.texts(id).any { "não avisa mais" in it })
+        assertEquals(listOf("Caio"), ana.tellers(id))
+
+        // Um aparelho sem nada guardado também fica conhecendo o lugar.
+        val vazio = Phone(this, server, "beto", "beto-3")
+        ana.say("oi de novo", id)
+        advanceTimeBy(60_000)
+        assertEquals("Casa", vazio.spot(id).name)
+        assertEquals(listOf("Caio"), vazio.tellers(id))
+
+        caio.repository.leaveGroup(id)
+        advanceTimeBy(60_000)
+        assertTrue(caio.repository.watchedSpots.value.isEmpty())
+        assertEquals(emptyList<String>(), ana.tellers(id))
     }
 
     // Backup

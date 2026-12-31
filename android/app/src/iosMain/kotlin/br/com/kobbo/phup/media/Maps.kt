@@ -66,6 +66,9 @@ internal class AppleMap(start: Place, private val onMove: () -> Unit, private va
 
     val zoom get() = log2(360 * width / WORLD / map.region.useContents { span.longitudeDelta })
 
+    /** O mesmo ponto que [show] põe no meio, e que as margens do crédito não deslocam. */
+    val center get() = map.region.useContents { Place(center.latitude, center.longitude) }
+
     fun show(place: Place, zoom: Double, animated: Boolean) = map.setRegion(region(place, zoom, width), animated)
 
     fun point(place: Place): Pair<Float, Float> =

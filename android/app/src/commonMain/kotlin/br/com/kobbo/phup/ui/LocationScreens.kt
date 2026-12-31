@@ -76,6 +76,9 @@ expect fun rememberLocationAccess(onAnswer: () -> Unit): LocationAccess
 /** O mapa que está na tela. */
 interface MapControl {
     val zoom: Double
+
+    /** O meio do mapa. */
+    val center: Place
     fun show(place: Place, zoom: Double)
 
     /** Onde [place] aparece, em pixels a partir do canto do mapa. */

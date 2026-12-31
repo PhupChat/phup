@@ -64,6 +64,8 @@ private class Body(
     // As versões até a 1.4 ignoram os destaques do texto e as respostas prontas.
     val styles: List<StoredStyle> = emptyList(),
     val suggestions: List<String> = emptyList(),
+    /** Com um [event] de lugar, que as versões até a 1.4 ignoram. */
+    val spot: SpotNote? = null,
 )
 
 @Serializable
@@ -161,7 +163,9 @@ class RemoteChatRepository(
                     candidate = null,
                     needsGroup = true,
                     broken = false,
-                    messages = chat.messages.map { if (it.pending) it.with(payload = null) else it },
+                    spots = chat.spots.map { it.quiet() },
+                    messages = chat.messages.map { if (it.pending) it.with(payload = null) else it } +
+                        if (chat.spots.any { it.telling }) listOf(notice(STOPPED_TELLING)) else emptyList(),
                 )
             }
             store.startDevice(deviceId, chats, device.takeChanges())
@@ -190,6 +194,8 @@ class RemoteChatRepository(
         .stateIn(scope, SharingStarted.Eagerly, toScheduled(storedScheduled.value))
 
     override val sharing: StateFlow<List<LiveShare>> = stored.map(::toSharing).stateIn(scope, SharingStarted.Eagerly, toSharing(stored.value))
+
+    override val watchedSpots: StateFlow<List<WatchedSpot>> = stored.map(::toWatched).stateIn(scope, SharingStarted.Eagerly, toWatched(stored.value))
 
     private val _typing = MutableStateFlow(emptyMap<String, String>())
     override val typing = _typing.asStateFlow()
@@ -611,6 +617,112 @@ class RemoteChatRepository(
             runCatching { isId(id) && Base64.decode(key).size == 32 }.getOrDefault(false)
         )
 
+    // Lugares do grupo
+
+    private fun toWatched(all: List<StoredChat>) = all.filterNot { it.left }.flatMap { chat ->
+        chat.spots.filter { it.telling }.map { WatchedSpot("${chat.id}/${it.id}", it.place, it.radius) }
+    }
+
+    /** Muda o lugar e conta ao grupo na mesma gravação. */
+    private fun StoredChat.telling(kind: Kind, note: SpotNote) =
+        copy(messages = messages + StoredMessage(newId(), kind, mine = true, ApiJson.encodeToString(note), clock()))
+
+    override fun addSpot(chatId: String, name: String, place: Place, radius: Int) {
+        val note = SpotNote(newId(), name, place, radius, user.id).cleaned()?.takeIf { it.isPlace } ?: return
+        commit(chatId) { chat ->
+            if (!chat.group || chat.left || chat.spots.size >= MAX_SPOTS) return@commit chat
+            chat.copy(spots = chat.spots + StoredSpot(note.id, note.name, place, radius, user.id), spotsSent = chat.spotsSent + chat.devices())
+                .telling(Kind.SpotAdded, note)
+        }
+        outbox.trySend(Unit)
+    }
+
+    override fun removeSpot(chatId: String, spotId: String) {
+        commit(chatId) { chat ->
+            val spot = chat.spots.find { it.id == spotId && !chat.left && (it.owner == user.id || chat.admin) } ?: return@commit chat
+            chat.withoutSpot(spotId).telling(Kind.SpotRemoved, spot.note())
+        }
+        outbox.trySend(Unit)
+    }
+
+    override fun tellSpot(chatId: String, spotId: String, on: Boolean): Boolean {
+        val full = turn.hold {
+            if (on && toWatched(stored.value).size >= MAX_WATCHED_SPOTS) return@hold true
+            commit(chatId) { chat ->
+                val spot = chat.spots.find { it.id == spotId && it.telling != on && !chat.left } ?: return@commit chat
+                chat.changeSpot(spotId) { it.quiet().copy(telling = on, passes = it.passes - user.id) }.telling(Kind.SpotTelling, spot.note(on))
+            }
+            false
+        }
+        outbox.trySend(Unit)
+        return !full
+    }
+
+    override suspend fun passSpot(id: String, inside: Boolean) = inScope {
+        val (chatId, spotId) = id.split('/').takeIf { it.size == 2 } ?: return@inScope false
+        var tells = false
+        commit(chatId) { chat ->
+            val spot = chat.spots.find { it.id == spotId && it.telling && it.inside != inside && !chat.left } ?: return@commit chat
+            tells = spot.inside != null
+            if (!tells) return@commit chat.changeSpot(spotId) { it.copy(inside = inside) }
+            chat.changeSpot(spotId) { it.copy(inside = inside, passes = it.passes + (user.id to SpotPass(clock(), inside))) }
+                .telling(if (inside) Kind.SpotArrived else Kind.SpotLeft, spot.note())
+        }
+        if (tells) outbox.trySend(Unit)
+        tells
+    }
+
+    private fun StoredChat.changeSpot(id: String, change: (StoredSpot) -> StoredSpot) = copy(spots = spots.map { if (it.id == id) change(it) else it })
+
+    private fun StoredChat.withoutSpot(id: String) = copy(spots = spots.filterNot { it.id == id }, spotsGone = (spotsGone - id + id).takeLast(50))
+
+    private fun StoredChat.forgetInSpots(people: Set<String>) = if (people.isEmpty()) this else copy(spots = spots.map { it.without(people) }, spotsSent = spotsSent - people)
+
+    /** O aparelho atual de cada pessoa do grupo. */
+    private fun StoredChat.devices() = people.mapNotNull { id -> keyOf(id)?.let { id to it } }.toMap()
+
+    /** Conta os lugares a quem entrou no grupo ou trocou de aparelho. */
+    private fun StoredChat.introduceSpots(): StoredChat {
+        val now = devices()
+        if (!group || left || spots.isEmpty() || now.all { (id, key) -> spotsSent[id] == key }) return this
+        val here = people + user.id
+        // Cada lugar é contado por uma pessoa só: quem o cadastrou ou, se ela saiu, alguém que todos calculam igual.
+        val spare = here.filter { id -> members.none { it.id == id && it.agent != null } }.min()
+        return spots.fold(copy(spotsSent = spotsSent + now)) { chat, spot ->
+            val shown = if ((spot.owner.takeIf { it in here } ?: spare) == user.id) chat.telling(Kind.SpotShown, spot.introduction()) else chat
+            if (spot.telling) shown.telling(Kind.SpotTelling, spot.note(on = true)) else shown
+        }
+    }
+
+    /** `null` se o que chegou não vale, e então não aparece. */
+    private fun spotsFor(chat: StoredChat, sender: String, message: StoredMessage): StoredChat? {
+        val note = message.spot ?: return null
+        val known = chat.spots.find { it.id == note.id }
+        return when (message.kind) {
+            Kind.SpotAdded, Kind.SpotShown -> {
+                // Além do limite, porque duas pessoas podem cadastrar ao mesmo tempo.
+                if (known != null || note.id in chat.spotsGone || !note.isPlace || chat.spots.size >= 2 * MAX_SPOTS) return null
+                val owner = if (message.kind == Kind.SpotAdded) sender else note.owner
+                // Quem avisa pode ter contado isso antes de o lugar chegar aqui.
+                val told = chat.messages.filter { !it.mine && it.kind == Kind.SpotTelling && it.spot?.id == note.id }.associate { it.author to (it.spot?.on == true) }
+                val tellers = told.filterValues { it }.keys.filterNotNull().filter { it in chat.people }.toSet()
+                chat.copy(spots = chat.spots + StoredSpot(note.id, note.name, note.place!!, note.radius, owner, tellers = tellers))
+            }
+            Kind.SpotRemoved -> {
+                val allowed = known != null && (known.owner == sender || chat.members.any { it.id == sender && it.admin })
+                if (allowed) chat.withoutSpot(note.id) else null
+            }
+            Kind.SpotTelling -> chat.changeSpot(note.id) { if (note.on) it.copy(tellers = it.tellers + sender) else it.without(setOf(sender)) }
+            else -> {
+                val pass = SpotPass(message.sentAt, message.kind == Kind.SpotArrived)
+                if (note.name.isEmpty()) return null
+                chat.changeSpot(note.id) { spot ->
+                    if (sender in spot.tellers && pass.at >= (spot.passes[sender]?.at ?: 0)) spot.copy(passes = spot.passes + (sender to pass)) else spot
+                }
+            }
+        }
+    }
+
     override fun markRead(chatId: String) {
         scope.launch {
             if (find(chatId)?.markedUnread == true) commit(chatId) { it.copy(markedUnread = false) }
@@ -944,7 +1056,7 @@ class RemoteChatRepository(
                 return@async Result.failure(e)
             }
             val news = stored.value.filter { chat ->
-                chat.unread > 0 && chat.messages.any { it.isNews && (it.serverId ?: 0) > (before[chat.id] ?: 0) }
+                chat.unread > 0 && chat.messages.any { chat.isNews(it) && (it.serverId ?: 0) > (before[chat.id] ?: 0) }
             }
             Result.success(toChats(news))
         }
@@ -1041,7 +1153,7 @@ class RemoteChatRepository(
             left = false,
             hidden = hidden && !left,
             messages = messages + notices.map(::notice),
-        )
+        ).forgetInSpots(gone.map { it.id }.toSet())
     }
 
     /** O histórico fica; as chaves, não. */
@@ -1052,6 +1164,8 @@ class RemoteChatRepository(
             groups = emptyMap(),
             left = true,
             admin = false,
+            spots = emptyList(),
+            spotsSent = emptyMap(),
             needsGroup = true,
             broken = false,
             messages = messages.map {
@@ -1158,6 +1272,7 @@ class RemoteChatRepository(
         val location = body?.location?.takeIf { body.event == null && edits == null && file == null && it.isValid(envelope.sentAt) }
         val gif = body?.gif?.takeIf { body.event == null && edits == null && file == null && location == null && it.isValid }
         val contact = body?.contact?.takeIf { body.event == null && edits == null && file == null && location == null && gif == null }?.cleaned()
+        val spot = body?.spot?.takeIf { body.event != null }?.cleaned()
         val plainText = body != null && body.event == null && edits == null && file == null && location == null && gif == null && contact == null
         if (file != null) downloads.trySend(Unit)
         val opened = StoredMessage(
@@ -1180,7 +1295,7 @@ class RemoteChatRepository(
                 else -> Kind.Audio
             },
             mine = false,
-            text = if (location != null) ApiJson.encodeToString(location.received()) else if (gif != null) ApiJson.encodeToString(gif) else if (contact != null) ApiJson.encodeToString(contact) else if (attachment != null) video?.caption.orEmpty().take(MAX_CAPTION) else if (body?.event == EVENTS[Kind.Reaction]) body?.text.orEmpty() else body?.target ?: body?.text.orEmpty(),
+            text = if (location != null) ApiJson.encodeToString(location.received()) else if (gif != null) ApiJson.encodeToString(gif) else if (contact != null) ApiJson.encodeToString(contact) else if (spot != null) ApiJson.encodeToString(spot) else if (attachment != null) video?.caption.orEmpty().take(MAX_CAPTION) else if (body?.event == EVENTS[Kind.Reaction]) body?.text.orEmpty() else body?.target ?: body?.text.orEmpty(),
             reply = if (body?.event == null) body?.reply?.cut() else null,
             author = envelope.senderId.takeIf { group },
             forwarded = body?.event == null && body?.forwarded == true,
@@ -1201,7 +1316,9 @@ class RemoteChatRepository(
                 )
             },
         )
+        val placed = if (opened.kind.isSpot) spotsFor(chat, envelope.senderId, opened) else chat
         val message = when {
+            placed == null -> opened.erased(Kind.Hidden)
             opened.kind == Kind.Text -> opened.with(link = body?.link?.let { receiveLink(opened, it) })
             video != null -> opened.with(file = opened.file?.copy(poster = keepPicture(opened, video.poster?.takeIf { it.size in 1..MAX_LINK_PICTURE })))
             else -> opened
@@ -1238,9 +1355,11 @@ class RemoteChatRepository(
             title = if (renamed) body!!.title!!.take(MAX_TITLE) else chat.title,
             titleAt = if (renamed) titleAt else chat.titleAt,
             groupPhotoMine = chat.groupPhotoMine && !newGroupPhoto,
-            hidden = chat.hidden && !message.isNews,
+            hidden = chat.hidden && !chat.isNews(message),
             // O texto de uma correção já está no lugar certo: aqui fica só a marca de que ela chegou.
             messages = messages + if (message.kind == Kind.EditRequest) message.erased(Kind.Hidden) else message,
+            spots = placed?.spots ?: chat.spots,
+            spotsGone = placed?.spotsGone ?: chat.spotsGone,
             needsGroup = chat.needsGroup || body == null,
             broken = chat.broken || body == null,
         )
@@ -1383,6 +1502,9 @@ class RemoteChatRepository(
         // Em grupo, o reenvio espera o servidor dizer o que cada pessoa perdeu.
         return (if (moved.isEmpty() || group) chat else chat.requeueUndelivered())
             .let { it.copy(messages = it.messages + notices.map(::notice)) }
+            // Em outro aparelho, a pessoa não avisa mais até ligar de novo.
+            .forgetInSpots(moved)
+            .introduceSpots()
     }
 
     /** Devolve `false` se outro grupo tomou a vez e a conversa precisa ser conferida. */
@@ -1583,6 +1705,9 @@ class RemoteChatRepository(
                 key, "Contato: ${contact.name}\n${contact.phones.joinToString("\n")}", sentAt, contact = contact, reply = reply, forwarded = forwarded,
                 title = chat.title.takeIf { chat.group && it.isNotEmpty() }, titleAt = chat.titleAt,
             )
+        }
+        if (kind.isSpot) {
+            return Body(key, "", sentAt, event = EVENTS[kind], spot = spot, title = chat.title.takeIf { it.isNotEmpty() }, titleAt = chat.titleAt)
         }
         if (kind.isAttachment && file != null) {
             val (type, label) = when (kind) {
@@ -2139,6 +2264,8 @@ class RemoteChatRepository(
             phone = local.phone ?: chat.phone,
             favorite = local.favorite || chat.favorite,
             alerts = if (local.alerts == ChatAlerts()) chat.alerts else local.alerts,
+            spots = local.spots + chat.spots.filter { old -> old.id !in local.spotsGone && local.spots.none { it.id == old.id } },
+            spotsGone = local.spotsGone,
         )
     }
 
@@ -2250,6 +2377,11 @@ class RemoteChatRepository(
             all.sortedWith(compareByDescending<GroupMember> { it.admin }.thenBy { it.name.lowercase() }),
             chat.admin,
             chat.left,
+            chat.spots.map { spot ->
+                val tellers = chat.members.filter { it.active && it.id in spot.tellers }.map { SpotTeller(it.label, isMe = false, spot.passes[it.id]) }
+                val me = if (spot.telling) listOf(SpotTeller("Você", isMe = true, spot.passes[user.id])) else emptyList()
+                Spot(spot.id, spot.name, spot.place, spot.radius, spot.telling, me + tellers, canRemove = chat.admin || spot.owner == user.id)
+            },
         )
     }
 
@@ -2269,6 +2401,10 @@ class RemoteChatRepository(
             Kind.GroupCreated -> Content.Notice("$who criou o grupo “${message.text.take(MAX_TITLE)}”.")
             Kind.GroupRenamed -> Content.Notice("$who mudou o nome do grupo para “${message.text.take(MAX_TITLE)}”.")
             Kind.GroupPhoto -> Content.Notice("$who ${if (message.text == REMOVED) "removeu" else "mudou"} a foto do grupo.")
+            Kind.SpotAdded -> Content.Notice("$who adicionou o lugar “${message.spot?.name.orEmpty()}”.", aboutSpot = true)
+            Kind.SpotRemoved -> Content.Notice("$who tirou o lugar “${message.spot?.name.orEmpty()}”.", aboutSpot = true)
+            Kind.SpotArrived, Kind.SpotLeft ->
+                Content.Pass(who.orEmpty(), message.spot?.name.orEmpty(), message.kind == Kind.SpotArrived, time(message.sentAt), message.mine, message.failed)
             Kind.Erased -> Content.Erased
             Kind.Call -> message.callRecord?.let { Content.Call(message.mine, it.outcome, it.durationMs, it.video) } ?: Content.Unreadable
             Kind.Photo -> message.file!!.let {
@@ -2373,11 +2509,18 @@ class RemoteChatRepository(
             Kind.CallEnd to "call_end",
             Kind.CallInvite to "call_invite",
             Kind.CallTalk to "call_talk",
+            Kind.SpotAdded to "spot_added",
+            Kind.SpotRemoved to "spot_removed",
+            Kind.SpotArrived to "spot_arrived",
+            Kind.SpotLeft to "spot_left",
+            Kind.SpotShown to "spot_shown",
+            Kind.SpotTelling to "spot_telling",
             Kind.Moment to "moment",
             Kind.MomentSeen to "moment_seen",
             Kind.MomentErased to "moment_erased",
         )
         const val REMOVED = "removida"
+        const val STOPPED_TELLING = "Neste aparelho, você não avisa mais quando chega ou sai dos lugares do grupo. Para voltar a avisar, ligue em Lugares."
 
         /** Vem antes do texto corrigido, para quem está em uma versão antiga. Quem recebe o tira: ele não pode mudar. */
         const val EDIT_LABEL = "✏️ Mensagem editada:\n"

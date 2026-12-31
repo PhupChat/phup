@@ -261,7 +261,7 @@ internal fun Message.toPage(): PageMessage {
     return PageMessage(
         kind = when (content) {
             is Content.Text -> "text"
-            is Content.Notice -> "notice"
+            is Content.Notice, is Content.Pass -> "notice"
             is Content.Unreadable -> "unreadable"
             is Content.Erased -> "erased"
             is Content.Audio -> "audio"

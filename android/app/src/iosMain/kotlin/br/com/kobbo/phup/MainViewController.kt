@@ -27,6 +27,7 @@ import br.com.kobbo.phup.data.UrlSessionTransport
 import br.com.kobbo.phup.data.nowMillis
 import br.com.kobbo.phup.data.watchNetwork
 import br.com.kobbo.phup.location.LocationHost
+import br.com.kobbo.phup.location.SpotHost
 import br.com.kobbo.phup.media.linkPicture
 import br.com.kobbo.phup.media.temporaryPlace
 import br.com.kobbo.phup.push.PushHost
@@ -92,6 +93,8 @@ class PhupPhone(server: String?, folder: String? = null) {
     /** O iPhone só conhece as chamadas da conta do app. */
     private val host = CallHost(calls, repository).also { if (folder == null && accounts != null) it.start(scope) }
     private val location = LocationHost(repository).also { if (folder == null && accounts != null) it.start(scope) }
+
+    private val spots = SpotHost(repository).also { if (folder == null && accounts != null) it.start(scope) }
 
     /** Existe mesmo sem tela: é ela quem atende uma chamada com o app fechado. */
     internal val stage = CallStage(calls, pictures, host, visible)

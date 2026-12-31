@@ -177,6 +177,7 @@ fun GroupInfoScreen(
     chatId: String,
     onBack: () -> Unit,
     onAlerts: () -> Unit,
+    onSpots: () -> Unit,
     onAdd: () -> Unit,
     onAddAgent: () -> Unit,
     onOpenChat: (String) -> Unit,
@@ -229,6 +230,7 @@ fun GroupInfoScreen(
                         repository.setFavorite(chatId, !chat.favorite)
                     }
                     ActionRow(PhupIcons.Bell, "Notificações", onClick = onAlerts)
+                    ActionRow(PhupIcons.Pin, "Lugares", onClick = onSpots)
                 }
             }
             group.agent?.takeIf { !group.left }?.let { agent ->

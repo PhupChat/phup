@@ -142,7 +142,7 @@ private val HeaderShape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String, Boolean) -> Unit, onMap: (String) -> Unit, ongoing: StateFlow<Map<String, OngoingCall>>, /** A mensagem em que a conversa abre, em vez do fim. */ openAt: String?, onAge: () -> Unit, onDetails: () -> Unit) {
+fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String, Boolean) -> Unit, onMap: (String) -> Unit, ongoing: StateFlow<Map<String, OngoingCall>>, /** A mensagem em que a conversa abre, em vez do fim. */ openAt: String?, onAge: () -> Unit, onSpots: () -> Unit = {}, onDetails: () -> Unit) {
     val chats by repository.chats.collectAsStateWithLifecycle()
     val typing by repository.typing.collectAsStateWithLifecycle()
     val me by repository.me.collectAsStateWithLifecycle()
@@ -366,7 +366,9 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                             if (message.id == divider) NewMessages(dividerCount)
                             val content = message.content
                             if (content is Content.Notice) {
-                                SystemNote(content.text, onNote)
+                                SystemNote(content.text, if (content.aboutSpot && group?.left == false) onSpots else onNote)
+                            } else if (content is Content.Pass) {
+                                SystemNote("${content.text}\n${content.time}", if (group?.left == false) onSpots else onNote)
                             } else if (content is Content.Call) {
                                 SystemNote("${content.summary()}\n${message.time}") { onCall(chatId, content.video) }
                             } else {
@@ -1004,7 +1006,7 @@ private fun Bubble(
                     fontStyle = FontStyle.Italic,
                     color = if (mine) PhupColors.MineMuted else PhupColors.Muted,
                 )
-                is Content.Notice, is Content.Call -> Unit // aparecem fora do balão
+                is Content.Notice, is Content.Pass, is Content.Call -> Unit // aparecem fora do balão
                 is Content.Audio -> AudioContent(content, mine, playback)
                 is Content.Photo -> PhotoContent(content, mine, onOptions, query) { onOpenPhoto(it, content.caption) }
                 is Content.Video -> VideoContent(content, mine, onOptions, query, onOpen)

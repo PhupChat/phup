@@ -68,7 +68,24 @@ class ReportDraft(
 
 sealed interface Content {
     data class Text(val text: String, val link: LinkPreview? = null, val styles: List<StoredStyle> = emptyList()) : Content
-    data class Notice(val text: String) : Content
+    data class Notice(
+        val text: String,
+        /** Fala de um lugar do grupo. */
+        val aboutSpot: Boolean = false,
+    ) : Content
+
+    /** Alguém chegou a um lugar do grupo ou saiu dele. */
+    data class Pass(
+        val who: String,
+        val spot: String,
+        val arrived: Boolean,
+        val time: String,
+        val mine: Boolean = false,
+        /** O servidor recusou: o grupo não ficou sabendo. */
+        val failed: Boolean = false,
+    ) : Content {
+        val text get() = "$who ${if (arrived) "chegou em" else "saiu de"} $spot" + if (failed) " (o grupo não foi avisado)" else ""
+    }
     data object Unreadable : Content
 
     /** Quem enviou apagou para todos. */
@@ -184,7 +201,7 @@ data class Message(
 
     /** Continua a fala de quem escreveu a [previous]: nem o nome nem a foto se repetem. */
     fun follows(previous: Message?) = previous != null && previous.mine == mine && previous.author == author && previous.authorId == authorId &&
-        previous.day == day && previous.content !is Content.Notice && previous.content !is Content.Call
+        previous.day == day && previous.content !is Content.Notice && previous.content !is Content.Pass && previous.content !is Content.Call
 
     /** Um arquivo que não está neste aparelho não tem como seguir, e a localização em tempo real é só para quem a recebeu. */
     val canForward
@@ -197,7 +214,7 @@ data class Message(
             is Content.Sticker -> content.file is MediaFile.Ready
             is Content.Gif -> content.file is MediaFile.Ready || content.file is MediaFile.Remote
             is Content.Location -> !content.shared
-            is Content.Notice, is Content.Unreadable, is Content.Erased, is Content.Call -> false
+            is Content.Notice, is Content.Pass, is Content.Unreadable, is Content.Erased, is Content.Call -> false
         }
 }
 
@@ -225,6 +242,7 @@ data class GroupInfo(
     val members: List<GroupMember>,
     val iAmAdmin: Boolean,
     val left: Boolean,
+    val spots: List<Spot> = emptyList(),
 ) {
     /** O agente de IA do grupo, que lê a conversa no servidor. */
     val agent get() = members.find { it.isAgent }
@@ -259,6 +277,7 @@ data class Chat(
 fun Content.summary(): String = when (this) {
     is Content.Text -> text
     is Content.Notice -> text
+    is Content.Pass -> "$text às $time"
     is Content.Unreadable -> "Não foi possível abrir esta mensagem"
     is Content.Erased -> "Mensagem apagada"
     is Content.Audio -> "Áudio, ${formatDuration(durationMs)}"

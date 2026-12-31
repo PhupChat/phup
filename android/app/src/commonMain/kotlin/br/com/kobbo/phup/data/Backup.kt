@@ -76,6 +76,8 @@ fun StoredChat.toBackup() = BackupChat(
     copy(
         groups = emptyMap(), candidate = null, needsGroup = true, broken = false, sentInGroup = 0,
         photoSent = emptyMap(), groupPhotoSent = emptyMap(), alerts = alerts.forBackup(),
+        // O aparelho novo não passa a avisar onde a pessoa está sem ela pedir.
+        spots = spots.map { it.quiet() }, spotsSent = emptyMap(),
     ),
     messages.filter { !it.kind.isSilent || it.kind == Kind.Hidden }.map {
         BackupMessage(

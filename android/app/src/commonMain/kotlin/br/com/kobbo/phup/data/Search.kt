@@ -14,7 +14,7 @@ val Content.searchable: List<String>
         is Content.Person -> listOf(contact.name) + contact.phones + contact.phones.map { phone -> phone.filter { it.isDigit() } }
         is Content.Location -> listOf(name, address).filter { it.isNotEmpty() }
         is Content.Audio, is Content.Call, is Content.Erased, is Content.Gif,
-        is Content.Notice, is Content.Sticker, is Content.Unreadable -> emptyList()
+        is Content.Notice, is Content.Pass, is Content.Sticker, is Content.Unreadable -> emptyList()
     }
 
 /**
