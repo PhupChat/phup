@@ -8,6 +8,7 @@ import { ForwardDialog, MessageBubble, OutgoingBubble, quotable } from "@/compon
 import { Viewer, type Shown } from "@/components/viewer"
 import { Avatar, IconButton } from "@/components/ui"
 import { closeChat, loadOlder, openChat, targetShown, useStore, type ChatItem, type MessageItem } from "@/lib/store"
+import { nameTint } from "@/lib/tints"
 import { dayLabel, matches, sameDay } from "@/lib/words"
 
 /** O que está sendo respondido ou corrigido. */
@@ -222,6 +223,8 @@ function Messages({ chat, messages, query, onDraft, onForward, onView }: Message
                   chat={chat}
                   message={message}
                   follows={follows}
+                  photo={chat.group && !message.mine && !follows ? photoOf(chat, message.author) : null}
+                  tint={chat.group && message.author && !follows ? nameTint(chat.people ?? [], message.author) : undefined}
                   marked={marked === message.id}
                   onDraft={onDraft}
                   onForward={onForward}
@@ -245,6 +248,12 @@ function Messages({ chat, messages, query, onDraft, onForward, onView }: Message
       )}
     </div>
   )
+}
+
+/** A mensagem só diz o nome. Com dois participantes de mesmo nome, melhor a inicial do que a foto errada. */
+function photoOf(chat: ChatItem, author: string | null) {
+  const found = chat.people?.filter((person) => !person.me && person.name === author) ?? []
+  return found.length === 1 ? found[0].photo : null
 }
 
 function Divider({ text, id, strong }: { text: string; id?: string; strong?: boolean }) {

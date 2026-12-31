@@ -75,7 +75,7 @@ fun Content.Location.status(now: Long): String {
 /** Quem aparece no mapa por uma mensagem. */
 fun Chat.contactOf(message: Message, me: Profile): Contact = when {
     message.mine -> Contact("eu", me.name, me.avatar, photo = me.photo)
-    message.author != null -> Contact(message.author, message.author, avatar = null, photo = group?.members?.find { it.name == message.author }?.photo)
+    message.author != null -> Contact(message.authorId ?: message.author, message.author, avatar = null, photo = message.authorPhoto)
     else -> contact
 }
 

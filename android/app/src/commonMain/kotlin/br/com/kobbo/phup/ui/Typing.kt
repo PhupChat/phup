@@ -81,8 +81,8 @@ fun TypingLabel(text: String, color: Color, modifier: Modifier = Modifier) {
 
 /** O balão no fim da conversa. */
 @Composable
-fun TypingBubble(visible: Boolean) {
-    AnimatedVisibility(visible, enter = fadeIn() + expandVertically(expandFrom = Alignment.Top), exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top)) {
+fun TypingBubble(visible: Boolean, modifier: Modifier = Modifier) {
+    AnimatedVisibility(visible, modifier, enter = fadeIn() + expandVertically(expandFrom = Alignment.Top), exit = fadeOut() + shrinkVertically(shrinkTowards = Alignment.Top)) {
         Box(
             Modifier
                 .clip(TheirShape)

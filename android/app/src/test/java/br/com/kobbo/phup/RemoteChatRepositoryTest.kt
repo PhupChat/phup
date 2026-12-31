@@ -1404,6 +1404,29 @@ class RemoteChatRepositoryTest {
     }
 
     @Test
+    fun `mensagem de grupo leva a foto de quem escreveu`() = runTest {
+        val (ana, others, id) = group("beto", "caio")
+        val (beto, caio) = others.values.toList()
+        beto.repository.setMyPhoto("rosto do beto".toByteArray())
+        beto.say("cheguei", id)
+        runCurrent()
+        beto.say("cadê vocês?", id)
+        caio.say("na fila", id)
+        runCurrent()
+
+        val (first, second, third) = ana.chat(id).messages.takeLast(3)
+        assertEquals(listOf("beto", "beto", "caio"), listOf(first, second, third).map { it.authorId })
+        assertEquals(listOf("rosto do beto", "rosto do beto", null), listOf(first, second, third).map { it.authorPhoto?.let { path -> File(path).readText() } })
+        assertFalse(first.follows(ana.chat(id).messages.dropLast(3).last()))
+        assertTrue(second.follows(first))
+        assertFalse(third.follows(second))
+        // Outra pessoa com o mesmo nome começa a própria fala.
+        assertFalse(third.copy(author = second.author).follows(second))
+        // As minhas não levam foto.
+        assertEquals(null, beto.chat(id).messages.first { it.mine }.authorPhoto)
+    }
+
+    @Test
     fun `foto de perfil chega a quem ja conversa e ninguem mais ve`() = runTest {
         val (ana, beto) = phones()
         ana.repository.setMyPhoto("rosto da ana".toByteArray())

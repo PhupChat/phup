@@ -57,15 +57,15 @@ export function useFile(action: "photo" | "file", fields: Fields | null): string
 
 const TINTS = ["#1550c8", "#0f8a7e", "#a8420f", "#8a3ab0", "#b3245f", "#4b6b12"]
 const sum = (text: string) => [...text].reduce((all, char) => all + char.codePointAt(0)!, 0)
-export const tintOf = (name: string) => TINTS[sum(name) % TINTS.length]
+const tintOf = (name: string) => TINTS[sum(name) % TINTS.length]
 
-export function Avatar({ name, photo, className }: { name: string; photo: string | null; className?: string }) {
+export function Avatar({ name, photo, tint, className }: { name: string; photo: string | null; tint?: string; className?: string }) {
   const url = useFile("photo", photo ? { text: photo } : null)
   return (
     <span
       aria-hidden
       className={cn("inline-flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-full text-lg font-semibold text-white", className)}
-      style={{ backgroundColor: tintOf(name) }}
+      style={{ backgroundColor: tint ?? tintOf(name) }}
     >
       {url ? <img src={url} alt="" className="size-full object-cover" /> : [...name][0]?.toUpperCase()}
     </span>
