@@ -18,6 +18,7 @@ App de conversas da Kobbo.
 - Um arquivo (até 100 MB) vai do mesmo jeito, em partes de 2 MB, para uma falha de rede não recomeçar tudo. Até 10 MB ele baixa sozinho; acima disso, espera um toque.
 - Um vídeo é um arquivo que toca na conversa. Antes de sair, o aparelho o regrava em H.264 com até 720 pontos no lado menor e cerca de 2 Mbps, sem o lugar da gravação, e a miniatura vai dentro da mensagem. O limite é de 10 minutos. As versões até a 1.4 o recebem como um arquivo `.mp4`, com a legenda no nome.
 - A localização em tempo real começa com uma mensagem cifrada, que leva uma chave própria. As posições seguintes não são mensagens: cada uma substitui a anterior no servidor, cifrada com essa chave, e some depois do prazo. O caminho percorrido não fica guardado.
+- Os lugares de um grupo, quem avisa em cada um e cada chegada ou saída são mensagens cifradas. Quem percebe a chegada é o próprio celular: veja [Lugares do grupo](#lugares-do-grupo).
 - Stickers e GIFs da galeria ou do teclado vão como as fotos. Um GIF da busca é diferente: o Klipy exige que cada aparelho o carregue direto dele, então a mensagem cifrada leva só o endereço, e quem abre a conversa mostra o próprio IP ao Klipy. O app recusa endereços de qualquer outro lugar.
 - A prévia de um link é montada pelo aparelho de quem manda e vai dentro da mensagem cifrada. O servidor não vê o link, e quem recebe não visita a página. O site conhece o endereço IP de quem escreveu o link, e dá para desligar isso em Você > Privacidade.
 - Um contato da agenda vai com o nome e o número que a pessoa escolheu, e nada mais.
@@ -82,6 +83,25 @@ npm run dev                   # ou com atualização na hora, em localhost:5173/
 ```
 
 O serviço do Android que atende a página é do tipo `remoteMessaging`, que precisa ser declarado no Play Console, em Conteúdo do app > Permissões de serviço em primeiro plano.
+
+## Lugares do grupo
+
+Um grupo pode ter até 10 lugares, como casa e escola, e ser avisado quando alguém chega a um deles ou sai (Grupo > Lugares).
+
+- **Cada pessoa liga o próprio aviso, em cada lugar.** Começa sempre desligado, inclusive em um lugar novo, em um celular novo e em um backup restaurado. O grupo vê quem avisa, e sabe quando alguém liga ou desliga. Ninguém liga o aviso de outra pessoa.
+- **O que sai do celular.** Só o nome do lugar, se foi chegada ou saída e a hora, em uma mensagem cifrada. O caminho e a posição não saem, e o servidor não sabe que o lugar existe.
+- **Quem vigia é o sistema.** No Android, o Google Play Services (`location/SpotHost.kt`); no iPhone, o Core Location. Eles acordam o app na borda do círculo, de 100, 200 ou 500 metros, e isso pode levar alguns minutos. No Android, chegar é ficar um minuto, para passar em frente não contar. O iPhone aceita 20 lugares por app, então esse é o limite de cada pessoa, somando os grupos.
+- **A primeira leitura não avisa.** Ligar o aviso já dentro de casa não diz que a pessoa chegou.
+- Qualquer participante cadastra um lugar. Só quem o cadastrou e quem administra o grupo o tiram.
+- Quem não quer ser avisado desliga "Chegadas e saídas" nas notificações do grupo, e elas só aparecem na conversa.
+- As versões até a 1.4 ignoram tudo isso.
+
+O que ele não garante: um celular desligado, sem internet, sem localização ou, no iPhone, com o app fechado à força pode avisar tarde ou não avisar. Não serve para emergências.
+
+As lojas pedem mais por causa da localização com o app fechado:
+
+1. No Play Console, em Conteúdo do app > Permissões sensíveis > Localização, declare o uso ("avisar o grupo quando a pessoa chegar aos lugares que escolheu ou sair deles") e mande um vídeo de até 30 segundos com a tela Lugares, a explicação do app e a pergunta do Android. O Google [pode recusar versões novas](https://support.google.com/googleplay/android-developer/answer/9799150) sem isso.
+2. Na revisão da Apple, explique nas notas por que o app pede "Sempre" e como chegar à tela.
 
 ## Backup
 
@@ -285,6 +305,7 @@ As chamadas usam um segundo endereço (PushKit), o único que faz um iPhone fech
 8. Emojis, stickers e GIFs (pronto; a busca de GIFs precisa da variável `KLIPY_KEY`)
 9. Vídeos na conversa, da galeria ou da câmera (pronto)
 10. Phup no navegador, ligado ao celular (pronto)
+11. Lugares do grupo, com aviso de chegada e saída (pronto; falta a declaração no Play Console)
 
 Os emojis em português vêm do Emojibase (licença MIT). Os stickers são desenhos próprios, gerados por `android/stickers/gerar.py`. As fontes Figtree e Gabarito são distribuídas sob a SIL Open Font License (`android/LICENSE-*.txt`).
 

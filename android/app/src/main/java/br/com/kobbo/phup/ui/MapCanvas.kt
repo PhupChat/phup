@@ -55,6 +55,7 @@ actual val MAP_CREDIT: String? = "© OpenStreetMap · OpenMapTiles · OpenFreeMa
 
 private class ShownMap(private val map: MapLibreMap) : MapControl {
     override val zoom get() = map.cameraPosition.zoom
+    override val center get() = map.cameraPosition.target.let { Place(it?.latitude ?: 0.0, it?.longitude ?: 0.0) }
 
     override fun show(place: Place, zoom: Double) = map.animateCamera(CameraUpdateFactory.newLatLngZoom(place.toLatLng(), zoom))
 

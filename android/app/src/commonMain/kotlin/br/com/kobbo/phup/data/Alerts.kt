@@ -26,6 +26,8 @@ data class ChatAlerts(
     val vibration: Vibration = Vibration.Standard,
     /** O aviso diz só que chegou algo, sem mostrar a mensagem. */
     val hideText: Boolean = false,
+    /** Chegadas e saídas dos lugares do grupo aparecem na conversa sem avisar. */
+    val skipPasses: Boolean = false,
 ) {
     fun isMuted(now: Long) = mutedUntil > now
 
@@ -43,6 +45,7 @@ val Chat.news: List<Message>
     get() = messages
         .filter { !it.mine && it.content !is Content.Notice && it.content !is Content.Erased }
         .filter { (it.content as? Content.Call)?.outcome.let { end -> end == null || end == CallOutcome.Missed } }
+        .filter { (it.content as? Content.Pass)?.let { pass -> !pass.mine && !alerts.skipPasses } != false }
         .takeLast(unread.coerceAtMost(6))
 
 fun newMessages(count: Int) = if (count == 1) "1 mensagem nova" else "$count mensagens novas"

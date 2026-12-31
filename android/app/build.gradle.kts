@@ -186,6 +186,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.serialization.json)
     implementation(libs.firebase.messaging)
+    implementation(libs.play.location)
     implementation(libs.core.ktx)
     implementation(libs.webrtc)
     implementation(libs.maplibre)

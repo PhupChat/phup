@@ -42,6 +42,8 @@
 	<string>O Phup usa a câmera para as chamadas de vídeo, para as fotos e os vídeos que você mandar, para confirmar a sua idade e para ler QR codes.</string>
 	<key>NSContactsUsageDescription</key>
 	<string>O Phup usa os contatos para abrir ou guardar os que você pedir. A sua agenda não sai do iPhone.</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>Com “Sempre”, o Phup avisa os grupos que você escolher quando você chegar aos lugares deles ou sair, mesmo com o app fechado. O grupo recebe só o nome do lugar e a hora.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>O Phup lê a sua localização para mandar onde você está ou mostrar o caminho em tempo real a quem você escolher, até o tempo acabar.</string>
 	<key>NSMicrophoneUsageDescription</key>

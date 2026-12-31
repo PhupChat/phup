@@ -54,6 +54,7 @@ actual val MAP_CREDIT: String? = null
 
 private class ShownMap(private val map: AppleMap, private val density: Float) : MapControl {
     override val zoom get() = map.zoom
+    override val center get() = map.center
     override fun show(place: Place, zoom: Double) = map.show(place, zoom, animated = true)
     override fun point(place: Place) = map.point(place).let { (x, y) -> Offset(x * density, y * density) }
 }

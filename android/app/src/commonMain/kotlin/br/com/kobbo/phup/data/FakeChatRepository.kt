@@ -232,6 +232,16 @@ class FakeChatRepository(private val scope: CoroutineScope) : ChatRepository {
 
     override fun stopSharing(chatId: String?) = Unit
 
+    override fun addSpot(chatId: String, name: String, place: Place, radius: Int) = Unit
+
+    override fun removeSpot(chatId: String, spotId: String) = Unit
+
+    override fun tellSpot(chatId: String, spotId: String, on: Boolean) = true
+
+    override val watchedSpots = MutableStateFlow(emptyList<WatchedSpot>())
+
+    override suspend fun passSpot(id: String, inside: Boolean) = false
+
     override fun onTyping(chatId: String) = Unit
 
     override suspend fun fetch() = emptyList<Chat>()

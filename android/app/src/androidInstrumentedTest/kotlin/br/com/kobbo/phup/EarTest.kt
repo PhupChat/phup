@@ -66,7 +66,8 @@ class EarTest {
         assertTrue(onMain { speaker.open(silence().path, onEnd = {}, onInterrupt = {}) })
         onMain { speaker.play() }
         try {
-            waitFor("som alto") { sounds(AudioAttributes.USAGE_MEDIA) }
+            // Se o aparelho já começa na orelha, o áudio troca de saída ainda no zero: a conta só vale depois de ele andar no som alto.
+            waitFor("som alto") { sounds(AudioAttributes.USAGE_MEDIA) && onMain { speaker.progress } > 0f }
             waitFor("som na orelha") { sounds(AudioAttributes.USAGE_VOICE_COMMUNICATION) }
             if (context.getSystemService(PowerManager::class.java).isWakeLockLevelSupported(PowerManager.PROXIMITY_SCREEN_OFF_WAKE_LOCK)) {
                 val display = context.getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)

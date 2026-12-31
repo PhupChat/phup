@@ -36,6 +36,15 @@ enum class Kind {
     // O mesmo em grupos, com um [RoomNote]. Só o convite acorda os aparelhos.
     CallInvite, CallTalk,
 
+    // Lugares do grupo. O texto destas é um [SpotNote].
+    SpotAdded, SpotRemoved, SpotArrived, SpotLeft,
+
+    /** Conta um lugar a quem acabou de entrar no grupo. */
+    SpotShown,
+
+    /** Quem envia passou a avisar em um lugar, ou parou. */
+    SpotTelling,
+
     /** O texto novo de uma mensagem, que está em `reply`. */
     EditRequest,
 
@@ -62,6 +71,11 @@ enum class Kind {
     /** Combina uma chamada, a dois ou em grupo. */
     val isCallNote get() = this in CallOffer..CallTalk
 
+    val isSpot get() = this in SpotAdded..SpotTelling
+
+    /** Alguém chegou a um lugar do grupo ou saiu dele. */
+    val isPass get() = this == SpotArrived || this == SpotLeft
+
     /** Só vale em grupos. */
     val isRoomNote get() = this == CallInvite || this == CallTalk
 
@@ -70,7 +84,7 @@ enum class Kind {
 
     /** Não aparece na conversa. */
     val isSilent get() = this == GroupTitle || this == Profile || this == EditRequest || this == EraseRequest ||
-        this == Hidden || this == Reaction || isMoment || isCallNote
+        this == Hidden || this == Reaction || this == SpotShown || this == SpotTelling || isMoment || isCallNote
 }
 
 class StoredMessage(
@@ -112,13 +126,15 @@ class StoredMessage(
     val fromPerson get() = isPlain || kind.isEvent
 
     /** Merece contador de não lidas e notificação. */
-    val isNews get() = !mine && (isPlain || kind == Kind.Unreadable || callRecord?.outcome == CallOutcome.Missed)
+    val isNews get() = !mine && (isPlain || kind == Kind.Unreadable || kind.isPass || callRecord?.outcome == CallOutcome.Missed)
 
     val place get() = if (kind == Kind.Location) runCatching { ApiJson.decodeFromString<StoredPlace>(text) }.getOrNull() else null
 
     val contact get() = if (kind == Kind.Contact) runCatching { ApiJson.decodeFromString<SharedContact>(text) }.getOrNull() else null
 
     val gif get() = if (kind == Kind.Gif && file == null) runCatching { ApiJson.decodeFromString<RemoteGif>(text) }.getOrNull() else null
+
+    val spot get() = if (kind.isSpot) runCatching { ApiJson.decodeFromString<SpotNote>(text) }.getOrNull() else null
 
     val callRecord get() = if (kind == Kind.Call) runCatching { ApiJson.decodeFromString<CallRecord>(text) }.getOrNull() else null
     val pending get() = mine && fromPerson && serverId == null && !failed
@@ -354,6 +370,11 @@ data class StoredChat(
     val alerts: ChatAlerts = ChatAlerts(),
     /** Marcada à mão como não lida, até ser aberta. */
     val markedUnread: Boolean = false,
+    val spots: List<StoredSpot> = emptyList(),
+    /** Lugares tirados, para um aviso atrasado não os trazer de volta. */
+    val spotsGone: List<String> = emptyList(),
+    /** O aparelho de cada pessoa que já conhece os lugares. */
+    val spotsSent: Map<String, String> = emptyMap(),
 ) {
     /** Nunca vai ao servidor: as mensagens já nascem entregues, na posição zero da fila. */
     val isSelf get() = id == SELF
@@ -366,7 +387,10 @@ data class StoredChat(
     val firstUnread get() = messages.firstOrNull(::isUnread)?.key
     val lastActivity get() = messages.lastOrNull { !it.kind.isSilent }?.sentAt ?: openedAt
 
-    private fun isUnread(message: StoredMessage) = message.isNews && (message.serverId ?: 0) > readId
+    /** Merece contador e aviso nesta conversa: chegadas e saídas podem estar desligadas. */
+    fun isNews(message: StoredMessage) = message.isNews && !(message.kind.isPass && alerts.skipPasses)
+
+    private fun isUnread(message: StoredMessage) = isNews(message) && (message.serverId ?: 0) > readId
 
     val hasMyWords get() = wrote || messages.any { it.mine && it.serverId != null && !it.kind.isSilent }
 

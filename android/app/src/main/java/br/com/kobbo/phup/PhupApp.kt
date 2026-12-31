@@ -17,6 +17,7 @@ import br.com.kobbo.phup.data.OkHttpTransport
 import br.com.kobbo.phup.data.PushAddress
 import br.com.kobbo.phup.data.WebLinkReader
 import br.com.kobbo.phup.location.LocationHost
+import br.com.kobbo.phup.location.SpotHost
 import br.com.kobbo.phup.media.toLinkPicture
 import br.com.kobbo.phup.push.Notifier
 import br.com.kobbo.phup.push.Schedule
@@ -109,6 +110,7 @@ class PhupApp : Application() {
         super.onCreate()
         CallHost(this, calls).start(scope)
         LocationHost(this).start(scope)
+        SpotHost(this).start(scope)
         BrowserHost(this).start(scope)
         scope.launch { combine(visible, calls.state, servingBrowser) { shown, call, serving -> shown || call != null || serving }.collect { connected.value = it } }
         Notifier.createChannel(this)

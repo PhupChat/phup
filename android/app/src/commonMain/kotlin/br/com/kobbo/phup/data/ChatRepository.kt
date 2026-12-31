@@ -78,6 +78,25 @@ interface ChatRepository {
     /** Sem [chatId], para em todas. */
     fun stopSharing(chatId: String? = null)
 
+    // Lugares do grupo
+
+    /** Cadastra um lugar e o conta ao grupo. Ninguém começa a avisar por causa disso. */
+    fun addSpot(chatId: String, name: String, place: Place, radius: Int)
+
+    fun removeSpot(chatId: String, spotId: String)
+
+    /** Passa a avisar o grupo quando esta pessoa chegar ou sair, ou para. `false` se ela já avisa em lugares demais. */
+    fun tellSpot(chatId: String, spotId: String, on: Boolean): Boolean
+
+    /** O que o sistema precisa vigiar. */
+    val watchedSpots: StateFlow<List<WatchedSpot>>
+
+    /**
+     * O sistema disse que este aparelho está dentro ou fora de um lugar. Repetir não faz mal.
+     * `true` se há algo a contar: quem chama o envia com [deliverScheduled].
+     */
+    suspend fun passSpot(id: String, inside: Boolean): Boolean
+
     /** Troca o texto de uma mensagem minha, aqui e nos outros aparelhos. */
     fun edit(chatId: String, messageId: String, text: String)
 
