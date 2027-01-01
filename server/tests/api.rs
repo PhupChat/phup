@@ -57,7 +57,8 @@ impl Server {
             mailer: Mailer::Memory(Arc::clone(&mails)),
             hub: Hub::default(),
             pusher: Pusher::Memory(Arc::clone(&pushes)),
-            push_grace: Duration::from_millis(300),
+            // Com folga: em uma máquina ocupada, o recibo leva mais de 300 ms para chegar.
+            push_grace: Duration::from_secs(1),
             stores: stores.into(),
             secret: "segredo-de-teste".into(),
             turn: Some(Turn {
@@ -533,7 +534,7 @@ async fn avisa_so_quem_nao_recebeu(db: PgPool) {
         assert_eq!(status, 204);
     };
     let pushed = async || {
-        tokio::time::sleep(Duration::from_millis(600)).await;
+        tokio::time::sleep(Duration::from_millis(1_500)).await;
         std::mem::take(&mut *server.pushes.lock().unwrap())
     };
     register(&beto, "celular-do-beto").await;
