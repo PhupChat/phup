@@ -45,6 +45,9 @@ enum class Kind {
     /** Quem envia passou a avisar em um lugar, ou parou. */
     SpotTelling,
 
+    /** Quem acabou de atualizar o app pede os lugares: a versão antiga jogou fora os que recebeu. */
+    SpotAsk,
+
     /** O texto novo de uma mensagem, que está em `reply`. */
     EditRequest,
 
@@ -84,7 +87,7 @@ enum class Kind {
 
     /** Não aparece na conversa. */
     val isSilent get() = this == GroupTitle || this == Profile || this == EditRequest || this == EraseRequest ||
-        this == Hidden || this == Reaction || this == SpotShown || this == SpotTelling || isMoment || isCallNote
+        this == Hidden || this == Reaction || this == SpotShown || this == SpotTelling || this == SpotAsk || isMoment || isCallNote
 }
 
 class StoredMessage(
@@ -375,6 +378,8 @@ data class StoredChat(
     val spotsGone: List<String> = emptyList(),
     /** O aparelho de cada pessoa que já conhece os lugares. */
     val spotsSent: Map<String, String> = emptyMap(),
+    /** Já pediu os lugares ao grupo. Falso em uma conversa que vem de uma versão anterior a isto. */
+    val spotsAsked: Boolean = false,
 ) {
     /** Nunca vai ao servidor: as mensagens já nascem entregues, na posição zero da fila. */
     val isSelf get() = id == SELF

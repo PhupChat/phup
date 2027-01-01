@@ -694,6 +694,27 @@ class RemoteChatRepository(
         }
     }
 
+    /**
+     * Uma vez em cada grupo que já existia quando o app foi atualizado. Pede os lugares a quem já os conhece e conta
+     * de novo os daqui: quem atualizou antes pode ter pedido quando este aparelho ainda não sabia responder.
+     */
+    private fun StoredChat.catchUpSpots(): StoredChat {
+        if (!group || left || spotsAsked) return this
+        outbox.trySend(Unit)
+        return copy(spotsAsked = true, spotsSent = emptyMap(), messages = messages + StoredMessage(newId(), Kind.SpotAsk, mine = true, "", clock()))
+            .introduceSpots()
+    }
+
+    /** Há uma resposta a um pedido de lugares esperando para sair. */
+    private var spotsOwed = false
+
+    private fun StoredChat.answerSpots(asker: String): StoredChat {
+        if (spots.isEmpty()) return this
+        spotsOwed = true
+        outbox.trySend(Unit)
+        return copy(spotsSent = spotsSent - asker).introduceSpots()
+    }
+
     /** `null` se o que chegou não vale, e então não aparece. */
     private fun spotsFor(chat: StoredChat, sender: String, message: StoredMessage): StoredChat? {
         val note = message.spot ?: return null
@@ -1055,6 +1076,8 @@ class RemoteChatRepository(
             } catch (e: IOException) {
                 return@async Result.failure(e)
             }
+            // Com o app fechado, só assim quem pediu os lugares não espera esta pessoa abrir o Phup.
+            if (spotsOwed) attempt { spotsOwed = !flush() }
             val news = stored.value.filter { chat ->
                 chat.unread > 0 && chat.messages.any { chat.isNews(it) && (it.serverId ?: 0) > (before[chat.id] ?: 0) }
             }
@@ -1126,7 +1149,7 @@ class RemoteChatRepository(
                 if (chat.candidate != null && chat.candidate.generation <= remote.generation) chat = chat.dropCandidate()
                 if (!chat.group) chat = chat.requeueUndelivered()
                 chat.copy(needsGroup = true)
-            }
+            }.catchUpSpots()
         }
         acknowledge(remote.id)
     }
@@ -1362,7 +1385,7 @@ class RemoteChatRepository(
             spotsGone = placed?.spotsGone ?: chat.spotsGone,
             needsGroup = chat.needsGroup || body == null,
             broken = chat.broken || body == null,
-        )
+        ).let { if (message.kind == Kind.SpotAsk) it.answerSpots(envelope.senderId) else it }
     }
 
     /** Só vale para um endereço que está no texto: a prévia não pode falar de um lugar e o link levar a outro. */
@@ -2294,6 +2317,7 @@ class RemoteChatRepository(
                 members = others.map(::toStored),
                 admin = remote.members.any { it.id == user.id && it.admin },
                 messages = if (invited) listOf(notice("Você entrou no grupo.")) else emptyList(),
+                spotsAsked = true, // quem já estava no grupo os conta a quem chega
             )
         } else {
             val peer = others.single()
@@ -2515,6 +2539,7 @@ class RemoteChatRepository(
             Kind.SpotLeft to "spot_left",
             Kind.SpotShown to "spot_shown",
             Kind.SpotTelling to "spot_telling",
+            Kind.SpotAsk to "spot_ask",
             Kind.Moment to "moment",
             Kind.MomentSeen to "moment_seen",
             Kind.MomentErased to "moment_erased",
