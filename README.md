@@ -104,7 +104,7 @@ Um grupo pode ter até 10 lugares, como casa e escola, e ser avisado quando algu
 - **A primeira leitura não avisa.** Ligar o aviso já dentro de casa não diz que a pessoa chegou.
 - Qualquer participante cadastra um lugar. Só quem o cadastrou e quem administra o grupo o tiram.
 - Quem não quer ser avisado desliga "Chegadas e saídas" nas notificações do grupo, e elas só aparecem na conversa.
-- As versões até a 1.4 ignoram tudo isso.
+- As versões até a 1.4 ignoram tudo isso, e jogam fora os lugares que recebem. Por isso, depois de atualizado, o app pede os lugares a cada grupo uma vez. Quem cadastrou cada lugar o conta de novo, e quem avisa nele também, mesmo com o app fechado, se o aparelho acordar.
 
 O que ele não garante: um celular desligado, sem internet, sem localização ou, no iPhone, com o app fechado à força pode avisar tarde ou não avisar. Não serve para emergências.
 

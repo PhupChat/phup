@@ -125,6 +125,11 @@ internal class MemoryStore : ChatStore {
     private var alerts = AlertSettings()
     var restoring = false
 
+    /** Deixa o banco como uma versão antiga do app o deixaria. */
+    fun age(change: (StoredChat) -> StoredChat) {
+        chats = chats.map(change)
+    }
+
     override fun saveLists(lists: List<ChatList>) {
         this.lists = lists
     }
@@ -1744,6 +1749,65 @@ class RemoteChatRepositoryTest {
         advanceTimeBy(60_000)
         assertTrue(caio.repository.watchedSpots.value.isEmpty())
         assertEquals(emptyList<String>(), ana.tellers(id))
+    }
+
+    /** Fecha o app e o abre de novo neste aparelho, já atualizado. */
+    private fun TestScope.update(phone: Phone, user: String, device: String, change: (StoredChat) -> StoredChat): Phone {
+        phone.scope.cancel()
+        phone.store.age(change)
+        return Phone(this, server, user, device, phone.store, phone.api).also { runCurrent() }
+    }
+
+    @Test
+    fun `quem atualiza o app depois recebe os lugares que ja existiam`() = runTest {
+        val (ana, others, id) = group("beto", "caio")
+        val (beto, caio) = others.values.toList()
+        ana.repository.addSpot(id, "Casa", home, 200)
+        runCurrent()
+        caio.repository.tellSpot(id, caio.spot(id).id, on = true)
+        runCurrent()
+        val texts = ana.texts(id)
+
+        // A versão antiga ignorou o lugar e quem avisa nele.
+        val novo = update(beto, "beto", "beto-1", { it.copy(spots = emptyList(), spotsAsked = false) })
+        assertEquals("Casa", novo.spot(id).name)
+        assertEquals(listOf("Caio"), novo.tellers(id))
+        assertEquals("o pedido não aparece para ninguém", texts, ana.texts(id))
+        assertEquals(0, novo.chat(id).unread)
+        assertEquals(1, ana.spots(id).size)
+        assertEquals(listOf("Caio"), ana.tellers(id))
+
+        // Abrir de novo não pede outra vez.
+        val sent = server.everything.size
+        update(novo, "beto", "beto-1") { it }
+        assertEquals(sent, server.everything.size)
+    }
+
+    @Test
+    fun `quem cadastrou responde ao pedido de lugares com o app fechado`() = runTest {
+        val (ana, others, id) = group("beto")
+        ana.repository.addSpot(id, "Casa", home, 200)
+        runCurrent()
+        ana.foreground.value = false
+        runCurrent()
+        val novo = update(others.getValue("beto"), "beto", "beto-1") { it.copy(spots = emptyList(), spotsAsked = false) }
+        assertTrue(novo.spots(id).isEmpty())
+        assertEquals("o pedido não vira aviso", 0, ana.repository.fetch().size)
+        runCurrent()
+        assertEquals("Casa", novo.spot(id).name)
+    }
+
+    @Test
+    fun `quem cadastrou atualiza por ultimo e conta os lugares de novo`() = runTest {
+        val (ana, others, id) = group("beto")
+        val beto = others.getValue("beto")
+        ana.repository.addSpot(id, "Casa", home, 200)
+        runCurrent()
+        // O pedido de Beto chegou quando o app de Ana ainda não sabia responder.
+        val novo = update(beto, "beto", "beto-1") { it.copy(spots = emptyList()) }
+        assertTrue(novo.spots(id).isEmpty())
+        update(ana, "ana", "a1") { it.copy(spotsAsked = false) }
+        assertEquals("Casa", novo.spot(id).name)
     }
 
     // Backup
