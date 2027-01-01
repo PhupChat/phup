@@ -66,6 +66,10 @@ import kotlin.math.roundToInt
 /** Um ponto do mapa: um lugar do grupo, com quem está nele, ou alguém que mostra onde está em tempo real. */
 private class MapPoint(val id: String, val place: Place, val spot: Spot?, val people: List<Whereabouts>)
 
+// O espaço que as fotos, o balão e o botão de voltar tomam acima de um lugar, e o que sobra embaixo, em dp.
+private const val TOP = 250.0
+private const val BOTTOM = 40.0
+
 private fun GroupMember.asContact() = Contact(id, name, avatar = null, photo = photo)
 private val GroupMember.shownName get() = if (isMe) "Você" else name
 
@@ -109,7 +113,7 @@ fun GroupMapScreen(repository: ChatRepository, chatId: String, onBack: () -> Uni
             LaunchedEffect(map, places, whole, width, height) {
                 val ready = map ?: return@LaunchedEffect
                 // As fotos ficam acima do ponto, e por isso sobra mais espaço em cima.
-                if (whole) fit(places, width - 140, height - 300)?.let { (center, zoom) -> ready.show(center, zoom) } ?: ready.show(Brazil, 3.5)
+                if (whole) fit(places, width - 150, (height - TOP - BOTTOM).coerceAtLeast(60.0), lower = (TOP - BOTTOM) / 2)?.let { (center, zoom) -> ready.show(center, zoom) } ?: ready.show(Brazil, 3.5)
             }
             MapCanvas(places.firstOrNull() ?: Brazil, onMove = { frame++ }, onDrag = { whole = false }) { map = it }
             map?.let { ready ->
@@ -256,6 +260,6 @@ private fun Bubble(points: List<MapPoint>, people: List<Whereabouts>, now: Long)
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(title, style = MaterialTheme.typography.labelLarge, color = PhupColors.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = PhupColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, color = PhupColors.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

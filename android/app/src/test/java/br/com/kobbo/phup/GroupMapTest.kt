@@ -54,6 +54,9 @@ class GroupMapTest {
         val (alone, near) = fit(listOf(Place(-23.5, -46.6)), 300.0, 400.0)!!
         assertEquals(-23.5, alone.latitude, 1e-9)
         assertEquals(15.0, near, 0.0)
+        // Com o lugar mais para baixo, o centro do mapa fica ao norte dele.
+        val (north, _) = fit(listOf(Place(0.0, 0.0)), 300.0, 400.0, lower = 128.0, closest = 1.0)!!
+        assertEquals(41.0, north.latitude, 0.1)
         // Duas pessoas a um quarto do mundo de distância ocupam toda a largura.
         val (center, zoom) = fit(listOf(Place(0.0, -45.0), Place(0.0, 45.0)), 256.0, 400.0)!!
         assertEquals(0.0, center.longitude, 1e-9)
