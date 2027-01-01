@@ -5,6 +5,7 @@ import { Composer, type Attached } from "@/components/composer"
 import { Details } from "@/components/details"
 import { FindBar } from "@/components/find-bar"
 import { ForwardDialog, MessageBubble, OutgoingBubble, quotable } from "@/components/message"
+import { ReachDialog } from "@/components/reach"
 import { Viewer, type Shown } from "@/components/viewer"
 import { Avatar, IconButton } from "@/components/ui"
 import { closeChat, loadOlder, openChat, targetShown, useStore, type ChatItem, type MessageItem } from "@/lib/store"
@@ -22,6 +23,8 @@ export function Conversation({ id }: { id: string }) {
   const messages = useStore((state) => state.messages)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [forwarding, setForwarding] = useState<MessageItem | null>(null)
+  /** De qual mensagem mostrar quem recebeu e leu. */
+  const [reaching, setReaching] = useState<MessageItem | null>(null)
   const [viewing, setViewing] = useState<Shown | null>(null)
   const [attached, setAttached] = useState<Attached | null>(null)
   const [dragging, setDragging] = useState(false)
@@ -56,7 +59,7 @@ export function Conversation({ id }: { id: string }) {
       >
         <Header chat={chat} onDetails={() => setDetails(!details)} onFind={() => setQuery(query === null ? "" : null)} />
         {query !== null && <FindBar chat={id} query={query} onQuery={setQuery} onClose={() => setQuery(null)} />}
-        <Messages chat={chat} messages={messages} query={query ?? ""} onDraft={setDraft} onForward={setForwarding} onView={setViewing} />
+        <Messages chat={chat} messages={messages} query={query ?? ""} onDraft={setDraft} onForward={setForwarding} onReach={setReaching} onView={setViewing} />
         <Composer chat={chat} draft={draft} onDone={() => setDraft(null)} attached={attached} onAttach={setAttached} />
         {dragging && !chat.closed && (
           <div className="pointer-events-none absolute inset-3 z-30 flex flex-col items-center justify-center gap-3 rounded-3xl border-2 border-dashed border-primary bg-card/95 text-lg font-semibold">
@@ -65,6 +68,7 @@ export function Conversation({ id }: { id: string }) {
           </div>
         )}
         {forwarding && <ForwardDialog chat={chat.id} message={forwarding} onClose={() => setForwarding(null)} />}
+        {reaching && <ReachDialog chat={chat} message={reaching} onClose={() => setReaching(null)} />}
         {viewing && <Viewer shown={viewing} onClose={() => setViewing(null)} onJump={jump} />}
       </section>
       {details && (
@@ -119,10 +123,11 @@ type MessagesProps = {
   query: string
   onDraft: (draft: Draft) => void
   onForward: (message: MessageItem) => void
+  onReach: (message: MessageItem) => void
   onView: (shown: Shown) => void
 }
 
-function Messages({ chat, messages, query, onDraft, onForward, onView }: MessagesProps) {
+function Messages({ chat, messages, query, onDraft, onForward, onReach, onView }: MessagesProps) {
   const more = useStore((state) => state.more)
   const firstUnread = useStore((state) => state.firstUnread)
   const target = useStore((state) => state.target)
@@ -228,6 +233,7 @@ function Messages({ chat, messages, query, onDraft, onForward, onView }: Message
                   marked={marked === message.id}
                   onDraft={onDraft}
                   onForward={onForward}
+                  onReach={onReach}
                   onView={onView}
                   onJump={(id) => openChat(chat.id, id)}
                 />

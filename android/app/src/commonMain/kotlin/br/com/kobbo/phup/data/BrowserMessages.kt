@@ -184,6 +184,12 @@ internal class PageMessage(
     val suggestions: List<String> = emptyList(),
 )
 
+/** Até onde uma mensagem chegou para uma pessoa: `sent`, `delivered` ou `read`. */
+@Serializable
+internal class PageReach(val name: String, val photo: String?, val delivery: String, val deliveredAt: Long?, val readAt: Long?)
+
+internal fun Reach.toPage() = PageReach(contact.name, contact.photo?.let(::photoName), delivery.name.lowercase(), deliveredAt, readAt)
+
 @Serializable
 internal class PageFound(val chat: String, val message: String, val excerpt: String, val author: String?, val at: Long)
 

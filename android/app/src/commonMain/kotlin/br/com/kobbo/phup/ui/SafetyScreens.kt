@@ -86,28 +86,23 @@ fun PrivacyScreen(repository: ChatRepository, onBack: () -> Unit, onDeleteAccoun
                     }
                 }
             }
+            val shows by repository.readReceipts.collectAsStateWithLifecycle()
+            val changing = rememberRequest()
+            SwitchCard(
+                "Confirmação de leitura",
+                "Mostra quando você leu uma mensagem, e mostra a você quando leram as suas. Desligada, você não mostra nem vê, também nos grupos. " +
+                    "A confirmação de entrega continua.",
+                shows,
+                error = changing.error,
+            ) { on -> changing.run { repository.setReadReceipts(on) } }
             repository.linkPreviews?.let { previews ->
                 val on by previews.enabled.collectAsStateWithLifecycle()
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(CardShape)
-                        .background(PhupColors.Card)
-                        .toggleable(on, role = Role.Switch, onValueChange = previews::enable)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Prévia de links", style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            "Quando você escreve um link, este aparelho abre a página para mostrar o título e a foto. O site vê seu endereço IP, e o Phup não fica sabendo do link.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = PhupColors.Muted,
-                        )
-                    }
-                    Switch(on, onCheckedChange = null)
-                }
+                SwitchCard(
+                    "Prévia de links",
+                    "Quando você escreve um link, este aparelho abre a página para mostrar o título e a foto. O site vê seu endereço IP, e o Phup não fica sabendo do link.",
+                    on,
+                    onChange = previews::enable,
+                )
             }
             Column(Modifier.clip(CardShape).background(PhupColors.Card).padding(vertical = 4.dp)) {
                 ActionRow(PhupIcons.Shield, "Política de privacidade") { platform.openPage("privacidade") }
@@ -131,6 +126,25 @@ fun PrivacyScreen(repository: ChatRepository, onBack: () -> Unit, onDeleteAccoun
             onConfirm = onDeleteAccount,
         )
     }
+}
+
+@Composable
+private fun SwitchCard(title: String, text: String, on: Boolean, error: String? = null, onChange: (Boolean) -> Unit) = Row(
+    Modifier
+        .fillMaxWidth()
+        .clip(CardShape)
+        .background(PhupColors.Card)
+        .toggleable(on, role = Role.Switch, onValueChange = onChange)
+        .padding(horizontal = 14.dp, vertical = 12.dp),
+    horizontalArrangement = Arrangement.spacedBy(12.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Column(Modifier.weight(1f)) {
+        Text(title, style = MaterialTheme.typography.titleMedium)
+        Text(text, style = MaterialTheme.typography.bodyMedium, color = PhupColors.Muted)
+        if (error != null) Text(error, style = MaterialTheme.typography.bodyMedium, color = PhupColors.Missed)
+    }
+    Switch(on, onCheckedChange = null)
 }
 
 @Composable

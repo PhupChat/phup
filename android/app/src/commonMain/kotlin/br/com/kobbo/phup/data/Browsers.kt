@@ -294,6 +294,7 @@ class Browsers(
                 "start" -> return json(repository.startChat(ask.text))
                 "search" -> return json(search(ask.text, ask.chat))
                 "shared" -> return json(shared(ask))
+                "reach" -> return json(repository.reach(ask.chat, ask.message).map { it.toPage() })
                 "favorite" -> repository.setFavorite(ask.chat, ask.on)
                 "photo" -> read(ask, photoNamed(ask.text))
                 "file" -> read(ask, find(ask.chat, ask.message)?.pathOf(ask.part))

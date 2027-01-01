@@ -142,7 +142,7 @@ private val HeaderShape = RoundedCornerShape(bottomStart = 18.dp, bottomEnd = 18
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String, Boolean) -> Unit, onMap: (String) -> Unit, ongoing: StateFlow<Map<String, OngoingCall>>, /** A mensagem em que a conversa abre, em vez do fim. */ openAt: String?, onAge: () -> Unit, onSpots: () -> Unit = {}, onDetails: () -> Unit) {
+fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, onCall: (String, Boolean) -> Unit, onMap: (String) -> Unit, ongoing: StateFlow<Map<String, OngoingCall>>, /** A mensagem em que a conversa abre, em vez do fim. */ openAt: String?, onAge: () -> Unit, onSpots: () -> Unit = {}, /** Quem recebeu e leu uma mensagem. */ onReach: (String) -> Unit = {}, onDetails: () -> Unit) {
     val chats by repository.chats.collectAsStateWithLifecycle()
     val typing by repository.typing.collectAsStateWithLifecycle()
     val me by repository.me.collectAsStateWithLifecycle()
@@ -552,6 +552,7 @@ fun ChatScreen(repository: ChatRepository, chatId: String, onBack: () -> Unit, o
                     replyingTo = null
                     editingId = message.id
                 }.takeIf { canWrite && !recorder.active && message.canEdit(nowMillis()) },
+                onReach = { onReach(message.id) }.takeIf { message.canShowReach && !chat.contact.isSelf && group?.left != true },
                 onReact = { repository.react(chatId, message.id, it) },
                 canEraseForAll = message.mine && message.content !is Content.Erased && !chat.contact.isSelf && canWrite,
                 onSaveFile = saveFile,
@@ -646,6 +647,7 @@ private fun MessageOptions(
     onReply: () -> Unit,
     onForward: (() -> Unit)?,
     onEdit: (() -> Unit)?,
+    onReach: (() -> Unit)?,
     onReact: (String?) -> Unit,
     canEraseForAll: Boolean,
     onSaveFile: (path: String, name: String) -> Unit,
@@ -692,6 +694,12 @@ private fun MessageOptions(
             if (text.isNotBlank()) {
                 ActionRow(PhupIcons.Copy, if (content is Content.Person) "Copiar número" else "Copiar texto") {
                     platform.copy(text)
+                    onDismiss()
+                }
+            }
+            if (onReach != null) {
+                ActionRow(PhupIcons.Info, "Dados da mensagem") {
+                    onReach()
                     onDismiss()
                 }
             }
@@ -915,6 +923,13 @@ private fun AuthorFace(person: Contact?) {
         if (person != null) Avatar(person, FACE_SIZE)
     }
 }
+
+/** O balão de uma mensagem minha fora da conversa, sem as opções dele. */
+@Composable
+fun StillBubble(message: Message, contact: Contact, onStop: () -> Unit) = Bubble(
+    message, showAuthor = false, tint = PhupColors.Accent, showTicks = true, rememberPlayback(),
+    onOptions = null, onReply = null, onReactions = {}, onQuote = {}, marker = contact, onOpen = {}, onStop = onStop, query = null,
+) { _, _ -> }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

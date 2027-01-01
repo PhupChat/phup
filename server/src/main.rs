@@ -13,7 +13,7 @@ use phup_server::{
     moments,
     monitor::{self, Monitor},
     panel::Panel,
-    positions, push, router, safety,
+    positions, push, receipts, router, safety,
     stores::{self, AppStore, PlayStore, Stores},
 };
 use sqlx::postgres::PgPoolOptions;
@@ -88,6 +88,9 @@ async fn main() -> anyhow::Result<()> {
             }
             if let Err(error) = positions::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar posições vencidas: {error:?}");
+            }
+            if let Err(error) = receipts::delete_expired(&cleaner).await {
+                tracing::warn!("falha ao apagar horários de leitura antigos: {error:?}");
             }
             if let Err(error) = age::delete_expired(&cleaner).await {
                 tracing::warn!("falha ao apagar tentativas de documento: {error:?}");

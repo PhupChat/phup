@@ -58,6 +58,8 @@ import br.com.kobbo.phup.data.PushAddress
 import br.com.kobbo.phup.data.RelayDto
 import br.com.kobbo.phup.data.RemoteChatRepository
 import br.com.kobbo.phup.data.RemoteGif
+import br.com.kobbo.phup.data.PrivacyDto
+import br.com.kobbo.phup.data.ReachDto
 import br.com.kobbo.phup.data.ReportBody
 import br.com.kobbo.phup.data.ReportDraft
 import br.com.kobbo.phup.data.ReportReason
@@ -131,13 +133,19 @@ internal class MemoryStore : ChatStore {
         this.alerts = alerts
     }
 
+    private var readReceipts = true
+
+    override fun saveReadReceipts(on: Boolean) {
+        readReceipts = on
+    }
+
     private var browsers = emptyList<StoredBrowser>()
 
     override fun saveBrowsers(browsers: List<StoredBrowser>) {
         this.browsers = browsers
     }
 
-    override fun load() = Snapshot(deviceId, crypto, chats, uploadedAt, photos, backup, moments, scheduled, lists, alerts, browsers)
+    override fun load() = Snapshot(deviceId, crypto, chats, uploadedAt, photos, backup, moments, scheduled, lists, alerts, browsers, readReceipts)
 
     override fun saveScheduled(scheduled: List<StoredScheduled>) {
         this.scheduled = scheduled
@@ -207,6 +215,12 @@ internal class FakeServer {
     var uploads = 0
     val blocks = mutableSetOf<Pair<String, String>>()
     val reports = mutableListOf<ReportBody>()
+
+    /** Quem desligou a confirmação de leitura. */
+    val discreet = mutableSetOf<String>()
+
+    /** As leituras que cada aparelho contou, mesmo as que o servidor descartou. */
+    val readsTold = mutableListOf<Pair<String, Long>>()
 
     /** Quantas mensagens acordariam o aparelho de alguém. */
     var wakes = 0
@@ -289,7 +303,7 @@ internal class FakeServer {
 
         private fun FakeChat.toDto() = ChatDto(
             id, group, members.map { it.toDto() }, lastId, generation, ready,
-            others().minOfOrNull { it.delivered } ?: 0, others().minOfOrNull { it.read } ?: 0,
+            others().minOfOrNull { it.delivered } ?: 0, if (user in discreet) 0 else others().minOfOrNull { it.read } ?: 0,
         )
 
         private fun reply() {
@@ -471,13 +485,29 @@ internal class FakeServer {
             val chat = chat(chatId)
             val member = chat.members.first { it.id == user }
             member.delivered = maxOf(member.delivered, messageId)
-            if (read) member.read = maxOf(member.read, messageId)
+            if (read) readsTold += user to messageId
+            if (read && user !in discreet) member.read = maxOf(member.read, messageId)
             purge()
             for (other in chat.others()) {
                 val rest = chat.members.filter { it.id != other.id }
-                val event = EventDto.Receipt(chatId, rest.minOf { it.delivered }, rest.minOf { it.read })
+                val event = EventDto.Receipt(chatId, rest.minOf { it.delivered }, if (other.id in discreet) 0 else rest.minOf { it.read })
                 devices[other.id]?.deliver(event)
             }
+        }
+
+        override suspend fun reach(chatId: String, messageId: Long) = chat(chatId).others().filter { it.joined < messageId }.map {
+            val read = user !in discreet && it.read >= messageId
+            ReachDto(it.id, it.delivered >= messageId, 5L.takeIf { _ -> it.delivered >= messageId }, read, 9L.takeIf { read })
+        }
+
+        override suspend fun privacy(): PrivacyDto {
+            check()
+            return PrivacyDto(user !in discreet)
+        }
+
+        override suspend fun savePrivacy(privacy: PrivacyDto) {
+            check()
+            if (privacy.readReceipts) discreet -= user else discreet += user
         }
 
         override suspend fun uploadMoment(id: String, data: ByteArray) {
@@ -716,6 +746,89 @@ class RemoteChatRepositoryTest {
         val pair = Phone(this, server, "ana", "a1") to Phone(this, server, "beto", "b1")
         runCurrent()
         return pair
+    }
+
+    @Test
+    fun `sem confirmacao de leitura ninguem ve nem mostra`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("antes")
+        runCurrent()
+        beto.repository.setReadReceipts(false)
+        beto.repository.markRead(CHAT)
+        runCurrent()
+        assertEquals(0, beto.chat(CHAT).unread)
+        assertEquals(Delivery.Delivered, ana.messages.single().delivery)
+        assertEquals(emptyList<Pair<String, Long>>(), server.readsTold)
+        assertEquals(emptyList<EnvelopeDto>(), server.queue)
+
+        // O Beto também não vê que a Ana leu.
+        beto.say("oi")
+        runCurrent()
+        ana.repository.markRead(CHAT)
+        runCurrent()
+        assertEquals(Delivery.Delivered, beto.messages.last().delivery)
+        assertEquals(Delivery.Delivered, beto.repository.reach(CHAT, beto.messages.last().id).single().delivery)
+
+        // Ligada de novo, ele volta a ver. O que ele leu antes não é contado.
+        beto.repository.setReadReceipts(true)
+        runCurrent()
+        assertEquals(Delivery.Read, beto.messages.last().delivery)
+        beto.repository.markRead(CHAT)
+        runCurrent()
+        assertEquals(Delivery.Delivered, ana.messages.first().delivery)
+        ana.say("depois")
+        runCurrent()
+        beto.repository.markRead(CHAT)
+        runCurrent()
+        assertEquals(Delivery.Read, ana.messages.last().delivery)
+    }
+
+    @Test
+    fun `quem desliga deixa de ver o que ja tinha visto`() = runTest {
+        val (ana, beto) = phones()
+        ana.say("oi")
+        runCurrent()
+        beto.repository.markRead(CHAT)
+        runCurrent()
+        assertEquals(Delivery.Read, ana.messages.single().delivery)
+        ana.repository.setReadReceipts(false)
+        runCurrent()
+        assertEquals(Delivery.Delivered, ana.messages.single().delivery)
+
+        // A escolha acompanha a conta em outro aparelho.
+        val other = Phone(this, server, "ana", "a2", ana.store)
+        assertEquals(false, other.repository.readReceipts.value)
+        val fresh = Phone(this, server, "ana", "a3")
+        runCurrent()
+        assertEquals(false, fresh.repository.readReceipts.value)
+    }
+
+    @Test
+    fun `sem rede a escolha nao muda`() = runTest {
+        val (ana, _) = phones()
+        ana.api.online = false
+        assertTrue(runCatching { ana.repository.setReadReceipts(false) }.exceptionOrNull() is IOException)
+        assertEquals(true, ana.repository.readReceipts.value)
+    }
+
+    @Test
+    fun `mostra a quem a mensagem chegou`() = runTest {
+        val (ana, beto) = phones()
+        val caio = Phone(this, server, "caio", "c1")
+        runCurrent()
+        val id = ana.repository.createGroup("Família", listOf("beto", "caio"))
+        ana.say("oi", id)
+        runCurrent()
+        beto.repository.markRead(id)
+        runCurrent()
+        caio.api.drop()
+        ana.say("cadê o Caio?", id)
+        runCurrent()
+
+        val (first, second) = ana.chat(id).messages.filter { it.mine }.map { ana.repository.reach(id, it.id) }
+        assertEquals(listOf("Beto" to Delivery.Read, "Caio" to Delivery.Delivered), first.map { it.contact.name to it.delivery })
+        assertEquals(listOf(9L, null), first.map { it.readAt })
+        assertEquals(listOf(Delivery.Delivered, Delivery.Sent), second.map { it.delivery })
     }
 
     @Test

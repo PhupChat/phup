@@ -943,6 +943,143 @@ async fn grupo_entrega_a_todos_e_so_entao_apaga(db: PgPool) {
 }
 
 #[sqlx::test]
+async fn mostra_quem_recebeu_e_quem_leu(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (ana, beto, caio, eva) = (
+        server.person("ana").await,
+        server.person("beto").await,
+        server.person("caio").await,
+        server.person("eva").await,
+    );
+    let chat = server.group(&ana, &["beto", "caio"]).await;
+    server.publish(&beto, &["do beto"]).await;
+    server.open(&ana, &chat, 1).await;
+    let first = server.say(&ana, &chat, 1, "oi").await;
+    let second = server.say(&ana, &chat, 1, "tudo bem?").await;
+    let path = |message: &Value| format!("/chats/{chat}/receipts/{}", message["id"]);
+    let reach = async |by: &Person, message: &Value, of: &Person| {
+        let all = server.get(&path(message), &by.token).await;
+        let all = all.as_array().unwrap().clone();
+        all.into_iter().find(|r| r["user_id"] == of.id.as_str())
+    };
+
+    server.ack(&beto, &chat, &first["id"], true).await;
+    server.ack(&caio, &chat, &first["id"], false).await;
+    let read = reach(&ana, &first, &beto).await.unwrap();
+    assert_eq!(
+        (&read["delivered"], &read["read"]),
+        (&json!(true), &json!(true))
+    );
+    assert!(read["read_at"].as_i64().unwrap() >= first["sent_at"].as_i64().unwrap());
+    let received = reach(&ana, &first, &caio).await.unwrap();
+    assert_eq!(received["delivered"], true);
+    assert!(received["delivered_at"].is_i64());
+    assert_eq!(
+        (&received["read"], &received["read_at"]),
+        (&json!(false), &Value::Null)
+    );
+    let waiting = reach(&ana, &second, &beto).await.unwrap();
+    assert_eq!(
+        (&waiting["delivered"], &waiting["read"]),
+        (&json!(false), &json!(false))
+    );
+
+    // A hora de uma mensagem não muda quando a pessoa lê as seguintes.
+    server.ack(&beto, &chat, &second["id"], true).await;
+    assert_eq!(reach(&ana, &first, &beto).await.unwrap(), read);
+
+    // Depois de 30 dias, a mensagem continua lida, mas sem a hora.
+    sqlx::query(
+        "UPDATE receipts SET created_at = now() - interval '31 days' WHERE message_id = $1",
+    )
+    .bind(first["id"].as_i64())
+    .execute(&db)
+    .await
+    .unwrap();
+    phup_server::receipts::delete_expired(&db).await.unwrap();
+    let old = reach(&ana, &first, &beto).await.unwrap();
+    assert_eq!(
+        (&old["read"], &old["read_at"]),
+        (&json!(true), &Value::Null)
+    );
+    assert!(reach(&ana, &second, &beto).await.unwrap()["read_at"].is_i64());
+
+    // Quem entrou depois não aparece, e quem está fora não vê nada.
+    let add = json!({ "usernames": ["eva"] });
+    let members = format!("/groups/{chat}/members");
+    assert_eq!(server.post(&members, &ana.token, add).await.0, 200);
+    assert_eq!(reach(&ana, &second, &eva).await, None);
+    let zeca = server.person("zeca").await;
+    let (status, _) = server
+        .call(Method::GET, &path(&first), &zeca.token, Value::Null)
+        .await;
+    assert_eq!(status, 404);
+}
+
+#[sqlx::test]
+async fn sem_confirmacao_de_leitura_ninguem_ve(db: PgPool) {
+    let server = Server::start(db.clone()).await;
+    let (ana, beto) = (server.person("ana").await, server.person("beto").await);
+    let chat = server.chat(&ana, "beto").await;
+    server.open(&ana, &chat, 1).await;
+    let show = async |person: &Person, on: bool| {
+        let body = json!({ "read_receipts": on });
+        let (status, _) = server
+            .call(Method::PUT, "/privacy", &person.token, body)
+            .await;
+        assert_eq!(status, 204);
+    };
+    let on = json!({ "read_receipts": true });
+    assert_eq!(server.get("/privacy", &beto.token).await, on);
+    show(&beto, false).await;
+    assert_eq!(
+        server.get("/privacy", &beto.token).await,
+        json!({ "read_receipts": false })
+    );
+    let mut ana_ws = server.socket(&ana).await;
+    let mut beto_ws = server.socket(&beto).await;
+
+    // O Beto lê, e a Ana só fica sabendo que chegou.
+    let from_ana = server.say(&ana, &chat, 1, "leu?").await;
+    assert_eq!(beto_ws.next().await.unwrap()["type"], "envelope");
+    server.ack(&beto, &chat, &from_ana["id"], true).await;
+    let event = ana_ws.next().await.unwrap();
+    assert_eq!(event["delivered_id"], from_ana["id"]);
+    assert_eq!(event["read_id"], 0);
+    let path = |message: &Value| format!("/chats/{chat}/receipts/{}", message["id"]);
+    let seen = server.get(&path(&from_ana), &ana.token).await;
+    assert_eq!(
+        (&seen[0]["delivered"], &seen[0]["read"]),
+        (&json!(true), &json!(false))
+    );
+
+    // A Ana mostra que leu, mas o Beto também não vê.
+    let from_beto = server.say(&beto, &chat, 1, "e você?").await;
+    assert_eq!(ana_ws.next().await.unwrap()["type"], "envelope");
+    server.ack(&ana, &chat, &from_beto["id"], true).await;
+    let event = beto_ws.next().await.unwrap();
+    assert_eq!(event["delivered_id"], from_beto["id"]);
+    assert_eq!(event["read_id"], 0);
+    let chats = server.get("/chats", &beto.token).await;
+    assert_eq!(chats[0]["peer_read_id"], 0);
+    assert_eq!(chats[0]["peer_delivered_id"], from_beto["id"]);
+    let hidden = server.get(&path(&from_beto), &beto.token).await;
+    assert_eq!(
+        (&hidden[0]["read"], &hidden[0]["read_at"]),
+        (&json!(false), &Value::Null)
+    );
+
+    // Ligar de novo não conta o que foi lido antes.
+    show(&beto, true).await;
+    let chats = server.get("/chats", &ana.token).await;
+    assert_eq!(chats[0]["peer_read_id"], 0);
+    let last = server.say(&ana, &chat, 1, "agora sim").await;
+    server.ack(&beto, &chat, &last["id"], true).await;
+    let chats = server.get("/chats", &ana.token).await;
+    assert_eq!(chats[0]["peer_read_id"], last["id"]);
+}
+
+#[sqlx::test]
 async fn so_quem_administra_mexe_no_grupo(db: PgPool) {
     let server = Server::start(db.clone()).await;
     let (ana, beto, caio, eva) = (

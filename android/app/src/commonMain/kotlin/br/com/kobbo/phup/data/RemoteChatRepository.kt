@@ -139,6 +139,7 @@ class RemoteChatRepository(
     private val storedScheduled: MutableStateFlow<List<StoredScheduled>>
     private val _lists: MutableStateFlow<List<ChatList>>
     private val _alertSettings: MutableStateFlow<AlertSettings>
+    private val _readReceipts: MutableStateFlow<Boolean>
     private val savedBrowsers: List<StoredBrowser>
 
     init {
@@ -149,6 +150,7 @@ class RemoteChatRepository(
         storedScheduled = MutableStateFlow(saved.scheduled)
         _lists = MutableStateFlow(saved.lists)
         _alertSettings = MutableStateFlow(saved.alerts)
+        _readReceipts = MutableStateFlow(saved.readReceipts)
         savedBrowsers = if (saved.deviceId == deviceId) saved.browsers else emptyList()
         if (saved.deviceId == deviceId) {
             device = Crypto.loadDevice(saved.crypto)
@@ -177,7 +179,7 @@ class RemoteChatRepository(
         .map { toProfile() }
         .stateIn(scope, SharingStarted.Eagerly, toProfile())
 
-    override val chats: StateFlow<List<Chat>> = combine(stored, photos) { all, _ -> toChats(all.filterNot { it.hidden }) }
+    override val chats: StateFlow<List<Chat>> = combine(stored, photos, _readReceipts) { all, _, _ -> toChats(all.filterNot { it.hidden }) }
         .stateIn(scope, SharingStarted.Eagerly, toChats(stored.value.filterNot { it.hidden }))
 
     override val calls: StateFlow<List<Call>> = combine(stored, photos) { _, _ -> toCalls() }
@@ -1081,6 +1083,8 @@ class RemoteChatRepository(
     /** Busca o que mudou enquanto o app esteve desconectado. */
     private suspend fun sync() = syncing.withLock {
         val known = stored.value.filter { it.group && !it.left }.map { it.id }
+        // Antes de confirmar qualquer coisa: a escolha pode ter sido feita em outro aparelho.
+        api.privacy()?.let { applyReadReceipts(it.readReceipts) }
         val remote = api.chats()
         val blocked = try {
             api.blocks().map { it.id }.toSet()
@@ -1228,11 +1232,12 @@ class RemoteChatRepository(
     /** Conta ao servidor o que já está guardado aqui; só então ele apaga da fila. */
     private suspend fun acknowledge(chatId: String) {
         val chat = find(chatId)?.takeIf { !it.left } ?: return
-        if (chat.readId > chat.ackedReadId) {
+        val shows = _readReceipts.value
+        if (shows && chat.readId > chat.ackedReadId) {
             api.receipt(chatId, chat.readId, read = true)
             commit(chatId) { it.copy(ackedReadId = maxOf(it.ackedReadId, chat.readId), ackedId = maxOf(it.ackedId, chat.readId)) }
         }
-        if (chat.syncedId > maxOf(chat.ackedId, chat.readId)) {
+        if (chat.syncedId > (if (shows) maxOf(chat.ackedId, chat.readId) else chat.ackedId)) {
             api.receipt(chatId, chat.syncedId, read = false)
             commit(chatId) { it.copy(ackedId = maxOf(it.ackedId, chat.syncedId)) }
         }
@@ -1890,6 +1895,39 @@ class RemoteChatRepository(
         }
     }
 
+    override val readReceipts: StateFlow<Boolean> get() = _readReceipts
+
+    override suspend fun setReadReceipts(on: Boolean) = inScope {
+        // Uma sincronização no meio poderia trazer a escolha antiga de volta.
+        syncing.withLock {
+            api.savePrivacy(PrivacyDto(on))
+            applyReadReceipts(on)
+        }
+        if (on) attempt { sync() } // o que os outros leram enquanto estava desligada
+    }
+
+    private fun applyReadReceipts(on: Boolean) {
+        if (on == _readReceipts.value) return
+        // O que foi lido com ela desligada não é contado depois.
+        if (on) commitAll { all -> all.map { it.copy(ackedReadId = maxOf(it.ackedReadId, it.readId)) } }
+        store.saveReadReceipts(on)
+        _readReceipts.value = on
+    }
+
+    override suspend fun reach(chatId: String, messageId: String): List<Reach> = inScope {
+        val chat = find(chatId)?.takeIf { !it.isSelf } ?: return@inScope emptyList()
+        val message = chat.messages.find { it.mine && it.key == messageId }?.serverId ?: return@inScope emptyList()
+        val named = chat.named(phoneNames())
+        api.reach(chatId, message).map {
+            Reach(
+                contact = if (chat.group) Contact(it.userId, named.nameOf(it.userId), avatar = null, photo = photoPath(it.userId)) else toContact(chat),
+                delivery = if (it.read) Delivery.Read else if (it.delivered) Delivery.Delivered else Delivery.Sent,
+                deliveredAt = it.deliveredAt,
+                readAt = it.readAt,
+            )
+        }
+    }
+
     override suspend fun report(report: ReportDraft) = inScope {
         val chat = find(report.chatId)
         val target = chat?.messages?.find { it.key == report.messageId }
@@ -2459,7 +2497,7 @@ class RemoteChatRepository(
             delivery = when {
                 message.failed -> Delivery.Failed
                 message.serverId == null -> Delivery.Pending
-                message.serverId <= chat.peerReadId -> Delivery.Read
+                message.serverId <= chat.peerReadId && _readReceipts.value -> Delivery.Read
                 message.serverId <= chat.peerDeliveredId -> Delivery.Delivered
                 else -> Delivery.Sent
             },
