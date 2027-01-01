@@ -74,8 +74,10 @@ class SpotsTest {
         screen.waitForIdle()
         Thread.sleep(wait) // o mapa vem da internet
         // O teste só redesenha quando alguém pede: sem isto, as fotos ficariam onde estavam no meio do movimento do mapa.
-        screen.waitForIdle()
-        Thread.sleep(300)
+        repeat(2) {
+            screen.waitForIdle()
+            Thread.sleep(1_500)
+        }
         val shot = InstrumentationRegistry.getInstrumentation().uiAutomation.takeScreenshot()
         File(target.getExternalFilesDir(null), "$name.png").outputStream().use { shot.compress(Bitmap.CompressFormat.PNG, 100, it) }
     }
