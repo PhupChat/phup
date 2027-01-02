@@ -24,6 +24,10 @@ data class SpotNote(
     val owner: String = "",
     /** Quem envia passou a avisar, ou parou, quando chega e sai. */
     val on: Boolean = false,
+    /** Com [on], desde quando quem envia está no lugar. Zero se não está ou ainda não se sabe. */
+    val here: Long = 0,
+    /** Já estava lá quando ligou o aviso: [here] é só a primeira leitura. */
+    val already: Boolean = false,
 ) {
     val isPlace get() = place?.isValid == true && radius in 100..2_000 && name.isNotEmpty()
 
@@ -32,7 +36,12 @@ data class SpotNote(
 
 /** A última vez que alguém chegou a um lugar ou saiu dele. */
 @Serializable
-data class SpotPass(val at: Long, val arrived: Boolean)
+data class SpotPass(
+    val at: Long,
+    val arrived: Boolean,
+    /** Já estava lá ao ligar o aviso, e [at] não é a hora da chegada. */
+    val already: Boolean = false,
+)
 
 /** Um lugar do grupo, como fica guardado neste aparelho. */
 @Serializable
@@ -57,6 +66,9 @@ data class StoredSpot(
 
     fun note(on: Boolean = false) = SpotNote(id, name, on = on)
 
+    /** Quem avisa conta também que está lá, se está. */
+    fun telling(me: String) = passes[me]?.takeIf { it.arrived }.let { note(on = true).copy(here = it?.at ?: 0, already = it?.already == true) }
+
     fun introduction() = SpotNote(id, name, place, radius, owner)
 }
 
@@ -64,7 +76,7 @@ data class StoredSpot(
 data class WatchedSpot(val id: String, val place: Place, val radius: Int)
 
 /** Quem avisa em um lugar, e a última chegada ou saída. */
-data class SpotTeller(val name: String, val isMe: Boolean, val last: SpotPass?)
+data class SpotTeller(val name: String, val isMe: Boolean, val last: SpotPass?, val id: String = "")
 
 /** Um lugar do grupo, pronto para mostrar. */
 data class Spot(

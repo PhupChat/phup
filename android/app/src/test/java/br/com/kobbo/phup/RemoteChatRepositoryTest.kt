@@ -78,6 +78,7 @@ import br.com.kobbo.phup.data.UserDto
 import br.com.kobbo.phup.data.backupPasswordProblem
 import br.com.kobbo.phup.data.formatSize
 import br.com.kobbo.phup.data.news
+import br.com.kobbo.phup.data.whereabouts
 import br.com.kobbo.phup.data.safeFileName
 import br.com.kobbo.phup.data.sharedLinks
 import br.com.kobbo.phup.data.summary
@@ -1647,8 +1648,12 @@ class RemoteChatRepositoryTest {
         assertEquals(200, beto.repository.watchedSpots.value.single().radius)
 
         // Já estava lá ao ligar: isso não é uma chegada.
+        assertTrue(beto.pass(inside = true))
         assertFalse(beto.pass(inside = true))
-        assertFalse(beto.pass(inside = true))
+        runCurrent()
+        assertEquals(0, ana.chat(id).unread)
+        assertTrue("mas o grupo vê que ele está lá", ana.spot(id).tellers.single().last!!.let { it.arrived && it.already })
+        assertEquals(listOf("beto"), ana.chat(id).group!!.whereabouts().filter { it.here }.map { it.member.id })
         assertTrue(beto.pass(inside = false))
         assertFalse("o sistema pode repetir", beto.pass(inside = false))
         runCurrent()
@@ -1690,10 +1695,14 @@ class RemoteChatRepositoryTest {
         runCurrent()
         ana.repository.tellSpot(id, ana.spot(id).id, on = true)
         runCurrent()
+        ana.pass(inside = false)
+        ana.pass(inside = true)
+        runCurrent()
         ana.repository.addMembers(id, listOf("caio"))
         runCurrent()
         assertEquals("Escola", caio.spot(id).name)
         assertEquals(listOf("Ana"), caio.tellers(id))
+        assertEquals("quem entra vê quem está lá", ana.spot(id).tellers.single().last, caio.spot(id).tellers.single().last)
         assertEquals("a apresentação não aparece", listOf("Você entrou no grupo."), caio.texts(id))
         assertEquals(1, beto.spots(id).size)
 

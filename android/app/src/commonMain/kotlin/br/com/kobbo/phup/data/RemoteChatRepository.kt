@@ -665,8 +665,13 @@ class RemoteChatRepository(
         var tells = false
         commit(chatId) { chat ->
             val spot = chat.spots.find { it.id == spotId && it.telling && it.inside != inside && !chat.left } ?: return@commit chat
-            tells = spot.inside != null
-            if (!tells) return@commit chat.changeSpot(spotId) { it.copy(inside = inside) }
+            if (spot.inside == null) {
+                // A primeira leitura não é uma chegada, mas o grupo passa a ver que a pessoa está lá.
+                val first = chat.changeSpot(spotId) { it.copy(inside = inside, passes = if (inside) it.passes + (user.id to SpotPass(clock(), true, already = true)) else it.passes) }
+                tells = inside
+                return@commit if (inside) first.telling(Kind.SpotTelling, first.spots.first { it.id == spotId }.telling(user.id)) else first
+            }
+            tells = true
             chat.changeSpot(spotId) { it.copy(inside = inside, passes = it.passes + (user.id to SpotPass(clock(), inside))) }
                 .telling(if (inside) Kind.SpotArrived else Kind.SpotLeft, spot.note())
         }
@@ -692,7 +697,7 @@ class RemoteChatRepository(
         val spare = here.filter { id -> members.none { it.id == id && it.agent != null } }.min()
         return spots.fold(copy(spotsSent = spotsSent + now)) { chat, spot ->
             val shown = if ((spot.owner.takeIf { it in here } ?: spare) == user.id) chat.telling(Kind.SpotShown, spot.introduction()) else chat
-            if (spot.telling) shown.telling(Kind.SpotTelling, spot.note(on = true)) else shown
+            if (spot.telling) shown.telling(Kind.SpotTelling, spot.telling(user.id)) else shown
         }
     }
 
@@ -727,15 +732,14 @@ class RemoteChatRepository(
                 if (known != null || note.id in chat.spotsGone || !note.isPlace || chat.spots.size >= 2 * MAX_SPOTS) return null
                 val owner = if (message.kind == Kind.SpotAdded) sender else note.owner
                 // Quem avisa pode ter contado isso antes de o lugar chegar aqui.
-                val told = chat.messages.filter { !it.mine && it.kind == Kind.SpotTelling && it.spot?.id == note.id }.associate { it.author to (it.spot?.on == true) }
-                val tellers = told.filterValues { it }.keys.filterNotNull().filter { it in chat.people }.toSet()
-                chat.copy(spots = chat.spots + StoredSpot(note.id, note.name, note.place!!, note.radius, owner, tellers = tellers))
+                val told = chat.messages.filter { !it.mine && it.author in chat.people && it.kind == Kind.SpotTelling && it.spot?.id == note.id }
+                told.fold(chat.copy(spots = chat.spots + StoredSpot(note.id, note.name, note.place!!, note.radius, owner))) { all, one -> all.toldBy(one.author!!, one) }
             }
             Kind.SpotRemoved -> {
                 val allowed = known != null && (known.owner == sender || chat.members.any { it.id == sender && it.admin })
                 if (allowed) chat.withoutSpot(note.id) else null
             }
-            Kind.SpotTelling -> chat.changeSpot(note.id) { if (note.on) it.copy(tellers = it.tellers + sender) else it.without(setOf(sender)) }
+            Kind.SpotTelling -> chat.toldBy(sender, message)
             else -> {
                 val pass = SpotPass(message.sentAt, message.kind == Kind.SpotArrived)
                 if (note.name.isEmpty()) return null
@@ -743,6 +747,17 @@ class RemoteChatRepository(
                     if (sender in spot.tellers && pass.at >= (spot.passes[sender]?.at ?: 0)) spot.copy(passes = spot.passes + (sender to pass)) else spot
                 }
             }
+        }
+    }
+
+    /** Alguém começou a avisar em um lugar, ou parou. */
+    private fun StoredChat.toldBy(sender: String, message: StoredMessage): StoredChat {
+        val note = message.spot ?: return this
+        return changeSpot(note.id) { spot ->
+            if (!note.on) return@changeSpot spot.without(setOf(sender))
+            val here = SpotPass(minOf(note.here, message.sentAt), arrived = true, note.already)
+            val news = note.here > 0 && here.at >= (spot.passes[sender]?.at ?: 0)
+            spot.copy(tellers = spot.tellers + sender, passes = if (news) spot.passes + (sender to here) else spot.passes)
         }
     }
 
@@ -2440,8 +2455,8 @@ class RemoteChatRepository(
             chat.admin,
             chat.left,
             chat.spots.map { spot ->
-                val tellers = chat.members.filter { it.active && it.id in spot.tellers }.map { SpotTeller(it.label, isMe = false, spot.passes[it.id]) }
-                val me = if (spot.telling) listOf(SpotTeller("Você", isMe = true, spot.passes[user.id])) else emptyList()
+                val tellers = chat.members.filter { it.active && it.id in spot.tellers }.map { SpotTeller(it.label, isMe = false, spot.passes[it.id], it.id) }
+                val me = if (spot.telling) listOf(SpotTeller("Você", isMe = true, spot.passes[user.id], user.id)) else emptyList()
                 Spot(spot.id, spot.name, spot.place, spot.radius, spot.telling, me + tellers, canRemove = chat.admin || spot.owner == user.id)
             },
         )

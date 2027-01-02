@@ -146,7 +146,7 @@ fun PhupNavigation(
                 ongoing = ongoing,
                 openAt = entry.text("message")?.takeIf { it != "-" },
                 onAge = openAge,
-                onSpots = { nav.navigate("spots/$id") { launchSingleTop = true } },
+                onSpots = { nav.navigate("groupmap/$id") { launchSingleTop = true } },
                 onReach = { nav.navigate("reach/$id/$it") { launchSingleTop = true } },
             ) {
                 val group = repository.chats.value.any { it.contact.id == id && it.contact.isGroup }
@@ -194,10 +194,18 @@ fun PhupNavigation(
                 chatId = id,
                 onBack = nav::popBackStack,
                 onAlerts = { openAlerts(id) },
-                onSpots = { nav.navigate("spots/$id") { launchSingleTop = true } },
+                onSpots = { nav.navigate("groupmap/$id") { launchSingleTop = true } },
                 onAdd = { nav.navigate("group/$id/add") { launchSingleTop = true } },
                 onAddAgent = { nav.navigate("group/$id/agent") { launchSingleTop = true } },
                 onOpenChat = { nav.navigate("chat/$it") { popUpTo("home") } },
+            )
+        }
+        composable("groupmap/{id}") { entry ->
+            val id = entry.text("id").orEmpty()
+            GroupMapScreen(
+                repository, id, nav::popBackStack,
+                onSpots = { nav.navigate("spots/$id") { launchSingleTop = true } },
+                onNew = { nav.navigate("newspot/$id") { launchSingleTop = true } },
             )
         }
         composable("spots/{id}") { entry ->

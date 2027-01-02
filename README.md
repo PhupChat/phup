@@ -101,7 +101,8 @@ Um grupo pode ter até 10 lugares, como casa e escola, e ser avisado quando algu
 - **Cada pessoa liga o próprio aviso, em cada lugar.** Começa sempre desligado, inclusive em um lugar novo, em um celular novo e em um backup restaurado. O grupo vê quem avisa, e sabe quando alguém liga ou desliga. Ninguém liga o aviso de outra pessoa.
 - **O que sai do celular.** Só o nome do lugar, se foi chegada ou saída e a hora, em uma mensagem cifrada. O caminho e a posição não saem, e o servidor não sabe que o lugar existe.
 - **Quem vigia é o sistema.** No Android, o Google Play Services (`location/SpotHost.kt`); no iPhone, o Core Location. Eles acordam o app na borda do círculo, de 100, 200 ou 500 metros, e isso pode levar alguns minutos. No Android, chegar é ficar um minuto, para passar em frente não contar. O iPhone aceita 20 lugares por app, então esse é o limite de cada pessoa, somando os grupos.
-- **A primeira leitura não avisa.** Ligar o aviso já dentro de casa não diz que a pessoa chegou.
+- **A primeira leitura não avisa.** Ligar o aviso já dentro de casa não diz que a pessoa chegou: o grupo só passa a ver que ela está lá.
+- **O mapa.** Grupo > Lugares abre um mapa com a foto de cada pessoa no lugar em que ela avisou que está (`ui/GroupMapScreen.kt`). Quem está fora dos lugares não aparece, a não ser que esteja mostrando a localização em tempo real na conversa. O mapa não faz o celular de ninguém ler ou mandar a posição.
 - Qualquer participante cadastra um lugar. Só quem o cadastrou e quem administra o grupo o tiram.
 - Quem não quer ser avisado desliga "Chegadas e saídas" nas notificações do grupo, e elas só aparecem na conversa.
 - As versões até a 1.4 ignoram tudo isso, e jogam fora os lugares que recebem. Por isso, depois de atualizado, o app pede os lugares a cada grupo uma vez. Quem cadastrou cada lugar o conta de novo, e quem avisa nele também, mesmo com o app fechado, se o aparelho acordar.

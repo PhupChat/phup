@@ -168,7 +168,7 @@ private fun PassDialog(group: String, choice: String, onDismiss: () -> Unit, onA
             Text(
                 "O Phup coleta dados de localização para avisar $group quando você chegar aos lugares que escolher ou sair deles, " +
                     "mesmo com o app fechado ou sem uso.\n\n" +
-                    "O grupo recebe só o nome do lugar e a hora. Você pode desligar quando quiser.\n\n" +
+                    "O grupo vê em qual destes lugares você está, e a hora em que chegou ou saiu. Você pode desligar quando quiser.\n\n" +
                     "Nas próximas telas, permita a localização precisa e escolha “$choice”.",
             )
         },
@@ -197,12 +197,13 @@ private fun SpotCard(spot: Spot, onRemove: () -> Unit, onTell: (Boolean) -> Unit
 private fun SpotTeller.line(): String {
     val last = last ?: return if (isMe) "Você avisa" else "$name avisa"
     val date = localTime(last.at).date
+    if (last.already && last.arrived) return if (isMe) "Você está aqui" else "$name está aqui"
     val day = if (date == localTime(rememberNow()).date) "" else "em ${date.shortDate()} "
     return "$name ${if (last.arrived) "chegou" else "saiu"} ${day}às ${clockTime(last.at)}"
 }
 
 /** Onde o mapa abre se não há nada melhor: o Brasil inteiro. */
-private val Brazil = Place(-14.2, -51.9)
+internal val Brazil = Place(-14.2, -51.9)
 
 /** Arrasta o mapa até o lugar ficar no meio do círculo. */
 @Composable

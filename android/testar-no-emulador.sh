@@ -16,7 +16,7 @@ trap 'kill $orelha; adb emu sensor set proximity 10 > /dev/null || true' EXIT
 adb shell am instrument -w br.com.kobbo.phup.test/androidx.test.runner.AndroidJUnitRunner | tee emulador.log
 mkdir -p telas && adb pull /sdcard/Android/data/br.com.kobbo.phup/files/ligar.png telas/ || true
 mkdir -p telas
-for tela in video deslizar-lida deslizar-nao-lida marcada-nao-lida deslizar-acoes deslizar-apagar nuvem-aparencia nuvem-conversas nuvem-deslizar nuvem-busca nuvem-chamadas nuvem-momentos nuvem-voce nuvem-conversa grupo-fotos lugares lugares-conversa lugares-explicacao lugares-novo dados-da-mensagem privacidade; do
+for tela in video deslizar-lida deslizar-nao-lida marcada-nao-lida deslizar-acoes deslizar-apagar nuvem-aparencia nuvem-conversas nuvem-deslizar nuvem-busca nuvem-chamadas nuvem-momentos nuvem-voce nuvem-conversa grupo-fotos lugares lugares-conversa lugares-explicacao lugares-novo lugares-mapa lugares-mapa-perto dados-da-mensagem privacidade; do
   adb pull "/sdcard/Android/data/br.com.kobbo.phup/files/$tela.png" telas/ || true
 done
 # O comando acima termina bem mesmo quando um teste falha.
