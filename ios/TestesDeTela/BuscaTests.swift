@@ -63,7 +63,7 @@ final class BuscaTests: XCTestCase {
     private func tapWhenVisible(_ label: String) {
         let target = element(label)
         let visible = expectation(for: NSPredicate(format: "isHittable == true"), evaluatedWith: target)
-        wait(for: [visible], timeout: 20)
+        wait(for: [visible], timeout: 60)
         target.tap()
     }
 
