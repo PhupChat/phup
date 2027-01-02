@@ -59,10 +59,11 @@ final class GrupoTests: XCTestCase {
     }
 
     /// Durante a troca de telas o elemento já existe, mas o toque se perde.
+    /// O simulador ocupado já levou 19 s em uma só leitura da tela: a espera precisa caber mais de uma.
     private func tapWhenVisible(_ label: String) {
         let target = element(label)
         let visible = expectation(for: NSPredicate(format: "exists == true AND isEnabled == true AND isHittable == true"), evaluatedWith: target)
-        wait(for: [visible], timeout: 20)
+        wait(for: [visible], timeout: 60)
         target.tap()
     }
 
